@@ -45,11 +45,6 @@ func ConnectRedis(uri string) (*RedisParams, error) {
 func (r *RedisParams) CreateSession(ctx context.Context, userId, userEmail string) (string, error) {
 	mappingKey := fmt.Sprintf("active:%s", userEmail)
 
-	oldSession, err := r.client.Get(ctx, mappingKey).Result()
-	if err == nil && oldSession != "" {
-		r.client.Del(ctx, oldSession)
-	}
-
 	sessionId, err := uuid.NewV7()
 	if err != nil {
 		return "", err
@@ -94,7 +89,7 @@ func (r *RedisParams) GetSession(ctx context.Context, key string) (models.Token,
 	val, err := r.client.Get(ctx, key).Result()
 
 	if err == redis.Nil {
-		return models.Token{}, fmt.Errorf("session_not_found")
+		return models.Token{}, fmt.Errorf("invalid session")
 	}
 	if err != nil {
 		return models.Token{}, err

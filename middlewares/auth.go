@@ -31,15 +31,17 @@ func Authenticate(redis *db.RedisParams) fiber.Handler {
 			log.Printf("Redis Error: %v", err)
 			c.ClearCookie("session")
 			return c.Status(401).JSON(fiber.Map{
-				"error": "Session expired",
+				"error": "Invalid Session",
 			})
 		}
 
-		mappingKey := fmt.Sprintf("active:%s", userData.Email)
+		go func() {
+			mappingKey := fmt.Sprintf("active:%s", userData.Email)
 
-		if err := redis.ExtendSession(context.TODO(), sessionKey, mappingKey); err != nil {
-			log.Printf("Redis Error: %v", err)
-		}
+			if err := redis.ExtendSession(context.TODO(), sessionKey, mappingKey); err != nil {
+				log.Printf("Redis Error: %v", err)
+			}
+		}()
 
 		c.Cookie(&fiber.Cookie{
 			Name:     "session",

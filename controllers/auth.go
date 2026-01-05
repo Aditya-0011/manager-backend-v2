@@ -65,7 +65,7 @@ func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
 
 		userFromDB.Id = result.InsertedID.(bson.ObjectID)
 
-		log.Println("Login Successful")
+		log.Println("Signin Successful")
 
 	} else if err != nil {
 		log.Printf("MongoDB Error: %v", err)
@@ -114,9 +114,11 @@ func (cp *AuthControllerParams) Logout(c fiber.Ctx) error {
 		return c.JSON(models.LogoutResponse{Message: "Logout successful"})
 	}
 
-	mappingKey := fmt.Sprintf("active:%s", email)
+	go func() {
+		mappingKey := fmt.Sprintf("active:%s", email)
+		cp.redis.DeleteSession(context.TODO(), cookie, mappingKey)
+	}()
 
-	_ = cp.redis.DeleteSession(context.TODO(), cookie, mappingKey)
 	c.ClearCookie("session")
 
 	return c.JSON(models.LogoutResponse{
