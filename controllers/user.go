@@ -49,6 +49,7 @@ func (cp *UserControllerParams) GetUserData(c fiber.Ctx) error {
 	projection := bson.M{
 		"about":      1,
 		"coverImage": 1,
+		"updatedAt":  1,
 		"_id":        0,
 	}
 	opts := options.FindOne().SetProjection(projection)
@@ -72,7 +73,10 @@ func (cp *UserControllerParams) GetUserData(c fiber.Ctx) error {
 func (cp *UserControllerParams) EditUserData(c fiber.Ctx) error {
 	req := c.Locals("payload").(models.UserEditRequest)
 
-	id := c.Get("X-User-Id")
+	id, ok := c.Locals("userId").(string)
+	if !ok || id == "" {
+		return fiber.ErrUnauthorized
+	}
 
 	_id, err := bson.ObjectIDFromHex(id)
 	if err != nil {
@@ -90,6 +94,7 @@ func (cp *UserControllerParams) EditUserData(c fiber.Ctx) error {
 		"$set": bson.M{
 			"about":      req.About,
 			"coverImage": req.CoverImage,
+			"updatedAt":  bson.DateTime(time.Now().UnixMilli()),
 		},
 	}
 

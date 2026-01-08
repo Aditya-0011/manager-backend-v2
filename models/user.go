@@ -9,6 +9,7 @@ type (
 		Password   string
 		About      string
 		CoverImage string
+		UpdatedAt  bson.DateTime
 	}
 
 	UserCreate struct {
@@ -16,6 +17,7 @@ type (
 		Password   string
 		About      string
 		CoverImage string
+		UpdatedAt  bson.DateTime
 	}
 
 	UserCreadentialsFromDB struct {
@@ -27,11 +29,13 @@ type (
 	UserBioFromDB struct {
 		About      string `bson:"about"`
 		CoverImage string `bson:"coverImage"`
+		UpdatedAt  bson.DateTime `bson:"updatedAt"`
 	}
 
 	UserDetailsResponse struct {
 		About      string `json:"about"`
 		CoverImage string `json:"coverImage"`
+		UpdatedAt  int64  `json:"updatedAt"`
 	}
 
 	UserEditRequest struct {

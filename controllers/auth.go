@@ -58,6 +58,7 @@ func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
 			Password:   hashedPassword,
 			About:      "",
 			CoverImage: "",
+			UpdatedAt:  bson.DateTime(time.Now().UnixMilli()),
 		}
 
 		result, err := users.InsertOne(ctx, newUser)
