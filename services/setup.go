@@ -9,4 +9,5 @@ import (
 func Setup(app *fiber.App, mongo *db.MongoDBParams, redis *db.RedisParams) {
 	UserService(app, mongo, redis)
 	AuthService(app, mongo, redis)
+	PortfolioService(app, mongo, redis)
 }

@@ -3,12 +3,14 @@ package controllers
 import (
 	"context"
 	"log"
+	"time"
 
 	"manager-backend/db"
 	"manager-backend/models"
 
 	"github.com/gofiber/fiber/v3"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
@@ -27,20 +29,23 @@ func (cp *UserControllerParams) Health(c fiber.Ctx) error {
 }
 
 func (cp *UserControllerParams) GetUserData(c fiber.Ctx) error {
-	id := c.Get("X-User-Id")
+	id, ok := c.Locals("userId").(string)
+	if !ok || id == "" {
+		return fiber.ErrUnauthorized
+	}
 
 	_id, err := bson.ObjectIDFromHex(id)
 	if err != nil {
 		log.Printf("Error: %v", err)
-		return c.Status(500).JSON(fiber.Map{
-			"error": "Internal server error",
-		})
+		return fiber.ErrInternalServerError
 	}
 
-	users := cp.mongo.Collection("users")
+	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	defer cancel()
+
+	users := cp.mongo.Collection(cp.mongo.UsersCollection)
 
 	filter := bson.M{"_id": _id}
-
 	projection := bson.M{
 		"about":      1,
 		"coverImage": 1,
@@ -49,11 +54,13 @@ func (cp *UserControllerParams) GetUserData(c fiber.Ctx) error {
 	opts := options.FindOne().SetProjection(projection)
 
 	var result models.UserBioFromDB
-	err = users.FindOne(context.TODO(), filter, opts).Decode(&result)
+	err = users.FindOne(ctx, filter, opts).Decode(&result)
 	if err != nil {
-		return c.Status(404).JSON(fiber.Map{
-			"error": "User not found",
-		})
+		if err == mongo.ErrNoDocuments {
+			return fiber.NewError(fiber.ErrNotFound.Code, "User not found")
+		}
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
 	}
 
 	return c.JSON(models.UserDetailsResponse{
@@ -63,20 +70,20 @@ func (cp *UserControllerParams) GetUserData(c fiber.Ctx) error {
 }
 
 func (cp *UserControllerParams) EditUserData(c fiber.Ctx) error {
-	var req models.UserEditRequest
-	c.Bind().Body(&req)
+	req := c.Locals("payload").(models.UserEditRequest)
 
 	id := c.Get("X-User-Id")
 
 	_id, err := bson.ObjectIDFromHex(id)
 	if err != nil {
 		log.Printf("Error: %v", err)
-		return c.Status(500).JSON(fiber.Map{
-			"error": "Internal server error",
-		})
+		return fiber.ErrInternalServerError
 	}
 
-	users := cp.mongo.Collection("users")
+	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	defer cancel()
+
+	users := cp.mongo.Collection(cp.mongo.UsersCollection)
 
 	filter := bson.M{"_id": _id}
 	update := bson.M{
@@ -86,21 +93,17 @@ func (cp *UserControllerParams) EditUserData(c fiber.Ctx) error {
 		},
 	}
 
-	result, err := users.UpdateOne(context.TODO(), filter, update)
+	result, err := users.UpdateOne(ctx, filter, update)
 	if err != nil {
 		log.Printf("MongoDB Error: %v", err)
-		return c.Status(500).JSON(fiber.Map{
-			"error": "Internal Server error",
-		})
+		return fiber.ErrInternalServerError
 	}
 
 	if result.MatchedCount == 0 {
-		return c.Status(404).JSON(fiber.Map{
-			"error": "User not found",
-		})
+		return fiber.NewError(fiber.ErrNotFound.Code, "User not found")
 	}
 
-	return c.JSON(models.UserEditResponse{
+	return c.JSON(models.SimpleResponse{
 		Message: "User updated successfully",
 	})
 }

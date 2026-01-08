@@ -4,7 +4,7 @@ import "go.mongodb.org/mongo-driver/v2/bson"
 
 type (
 	User struct {
-		Id         bson.ObjectID
+		Id         bson.ObjectID `bson:"_id"`
 		Email      string
 		Password   string
 		About      string
@@ -37,9 +37,5 @@ type (
 	UserEditRequest struct {
 		About      string `json:"about" validate:"required"`
 		CoverImage string `json:"coverImage" validate:"required,url"`
-	}
-
-	UserEditResponse struct {
-		Message string `json:"message"`
 	}
 )

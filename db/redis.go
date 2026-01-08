@@ -13,11 +13,48 @@ import (
 )
 
 const (
-	SessionDuration = 15 * time.Minute
+	sessionDuration = 15 * time.Minute
+)
+
+var (
+	createSessionScript = redis.NewScript(`
+		local mapping_key = KEYS[1]
+		local new_session_key = KEYS[2]
+		local new_session_data = ARGV[1]
+		local duration = ARGV[2]
+
+		-- Check for old session and delete if exists
+		local old_session_key = redis.call("GET", mapping_key)
+		if old_session_key then
+			redis.call("DEL", old_session_key)
+		end
+
+		-- Set new session and update mapping
+		redis.call("SET", mapping_key, new_session_key, "EX", duration)
+		redis.call("SET", new_session_key, new_session_data, "EX", duration)
+
+		return "OK"
+	`)
+
+	deleteSessionScript = redis.NewScript(`
+		local mapping_key = KEYS[1]
+		local session_id = ARGV[1]
+		
+		-- Always delete the session data
+		redis.call("DEL", session_id)
+		
+		-- Only delete the mapping if it points to this session
+		if redis.call("GET", mapping_key) == session_id then
+			redis.call("DEL", mapping_key)
+		end
+		
+		return 1
+	`)
 )
 
 type RedisParams struct {
-	client *redis.Client
+	client          *redis.Client
+	SessionDuration time.Duration
 }
 
 func ConnectRedis(uri string) (*RedisParams, error) {
@@ -38,11 +75,15 @@ func ConnectRedis(uri string) (*RedisParams, error) {
 	log.Println("Connected to Redis!")
 
 	return &RedisParams{
-		client: client,
+		client:          client,
+		SessionDuration: sessionDuration,
 	}, nil
 }
 
 func (r *RedisParams) CreateSession(ctx context.Context, userId, userEmail string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
 	mappingKey := fmt.Sprintf("active:%s", userEmail)
 
 	sessionId, err := uuid.NewV7()
@@ -60,32 +101,18 @@ func (r *RedisParams) CreateSession(ctx context.Context, userId, userEmail strin
 		return "", err
 	}
 
-	script := `
-        local mapping_key = KEYS[1]
-        local new_session_key = KEYS[2]
-        local new_session_data = ARGV[1]
-        local duration = ARGV[2]
-
-        local old_session_key = redis.call("GET", mapping_key)
-        if old_session_key then
-            redis.call("DEL", old_session_key)
-        end
-
-        redis.call("SET", mapping_key, new_session_key, "EX", duration)
-        redis.call("SET", new_session_key, new_session_data, "EX", duration)
-
-        return "OK"
-    `
-
-	err = r.client.Eval(ctx, script,
+	err = createSessionScript.Run(ctx, r.client,
 		[]string{mappingKey, sessionKey},
-		jsonData, int(SessionDuration.Seconds()),
+		jsonData, int(sessionDuration.Seconds()),
 	).Err()
 
 	return sessionKey, err
 }
 
 func (r *RedisParams) GetSession(ctx context.Context, key string) (models.Token, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
 	val, err := r.client.Get(ctx, key).Result()
 
 	if err == redis.Nil {
@@ -102,29 +129,22 @@ func (r *RedisParams) GetSession(ctx context.Context, key string) (models.Token,
 	return tokenData, nil
 }
 
-func (r *RedisParams) ExtendSession(ctx context.Context, sessionId, mappingKey string) error {
+func (r *RedisParams) ExtendSession(sessionId, mappingKey string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
 	pipe := r.client.Pipeline()
-	pipe.Expire(ctx, sessionId, SessionDuration)
-	pipe.Expire(ctx, mappingKey, SessionDuration)
+	pipe.Expire(ctx, sessionId, sessionDuration)
+	pipe.Expire(ctx, mappingKey, sessionDuration)
 	_, err := pipe.Exec(ctx)
 	return err
 }
 
-func (r *RedisParams) DeleteSession(ctx context.Context, sessionId, mappingKey string) error {
-	script := `
-        local session_id = ARGV[1]
-        local mapping_key = KEYS[1]
-        
-        redis.call("DEL", session_id)
-        
-        if redis.call("GET", mapping_key) == session_id then
-            redis.call("DEL", mapping_key)
-        end
-        
-        return 1
-    `
+func (r *RedisParams) DeleteSession(sessionId, mappingKey string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-	return r.client.Eval(ctx, script, []string{mappingKey}, sessionId).Err()
+	return deleteSessionScript.Run(ctx, r.client, []string{mappingKey}, sessionId).Err()
 }
 
 func (r *RedisParams) Close() error {

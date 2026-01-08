@@ -4,6 +4,7 @@ import (
 	"manager-backend/controllers"
 	"manager-backend/db"
 	"manager-backend/middlewares"
+	"manager-backend/models"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -17,7 +18,7 @@ func UserService(app *fiber.App, mongo *db.MongoDBParams, redis *db.RedisParams)
 		authenticated := api.Group("/", middlewares.Authenticate(redis))
 		{
 			authenticated.Post("/get", userController.GetUserData)
-			authenticated.Post("/edit", userController.EditUserData)
+			authenticated.Post("/edit", middlewares.Validate[models.UserEditRequest], userController.EditUserData)
 		}
 
 	}

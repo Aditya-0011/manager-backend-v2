@@ -8,6 +8,7 @@ import (
 	"manager-backend/models"
 	"manager-backend/utils"
 	"os"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -31,24 +32,25 @@ func (cp *AuthControllerParams) Health(c fiber.Ctx) error {
 }
 
 func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
-	var req models.LoginRequest
-	c.Bind().Body(&req)
+	req := c.Locals("payload").(models.LoginRequest)
 
 	if req.Email != "adityapunmiya@gmail.com" {
-		return c.Status(403).JSON(fiber.Map{
-			"error": "Unauthorized",
-		})
+		return fiber.NewError(fiber.ErrForbidden.Code, "User not allowed")
 	}
 
-	users := cp.mongo.Collection("users")
 	var userFromDB models.UserCreadentialsFromDB
 
-	err := users.FindOne(context.TODO(), bson.M{"email": req.Email}).Decode(&userFromDB)
+	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	defer cancel()
+
+	users := cp.mongo.Collection(cp.mongo.UsersCollection)
+
+	err := users.FindOne(ctx, bson.M{"email": req.Email}).Decode(&userFromDB)
 
 	if err == mongo.ErrNoDocuments {
 		hashedPassword, err := utils.GenerateHash(req.Password)
 		if err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": "Hashing failed"})
+			return fiber.ErrInternalServerError
 		}
 
 		newUser := models.UserCreate{
@@ -58,9 +60,9 @@ func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
 			CoverImage: "",
 		}
 
-		result, err := users.InsertOne(context.TODO(), newUser)
+		result, err := users.InsertOne(ctx, newUser)
 		if err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": "Registration failed"})
+			return fiber.ErrInternalServerError
 		}
 
 		userFromDB.Id = result.InsertedID.(bson.ObjectID)
@@ -69,26 +71,22 @@ func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
 
 	} else if err != nil {
 		log.Printf("MongoDB Error: %v", err)
-		return c.Status(500).JSON(fiber.Map{"error": "Database error"})
+		return fiber.ErrInternalServerError
 	} else {
 		match, err := utils.ComparePassword(req.Password, userFromDB.Password)
 		if err != nil {
 			log.Printf("Error: %v", err)
-			return c.Status(500).JSON(fiber.Map{
-				"error": "Internal Server error",
-			})
+			return fiber.ErrInternalServerError
 		}
 		if !match {
-			return c.Status(401).JSON(fiber.Map{"error": "Invalid credentials"})
+			return fiber.NewError(fiber.ErrUnauthorized.Code, "Invalid credentials")
 		}
 	}
 
-	sessionKey, err := cp.redis.CreateSession(context.TODO(), userFromDB.Id.Hex(), req.Email)
+	sessionKey, err := cp.redis.CreateSession(c.Context(), userFromDB.Id.Hex(), req.Email)
 	if err != nil {
 		log.Printf("Redis Error: %v", err)
-		return c.Status(500).JSON(fiber.Map{
-			"error": "Internal Server error",
-		})
+		return fiber.ErrInternalServerError
 	}
 
 	development := os.Getenv("DEVELOPMENT")
@@ -98,10 +96,10 @@ func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
 		HTTPOnly: true,
 		Secure:   development != "true",
 		SameSite: "Strict",
-		MaxAge:   900,
+		MaxAge:   int(cp.redis.SessionDuration.Seconds()),
 	})
 
-	return c.JSON(models.LoginResponse{
+	return c.JSON(models.SimpleResponse{
 		Message: "Login successful",
 	})
 }
@@ -111,17 +109,17 @@ func (cp *AuthControllerParams) Logout(c fiber.Ctx) error {
 	email, ok := c.Locals("userEmail").(string)
 	if !ok || email == "" {
 		c.ClearCookie("session")
-		return c.JSON(models.LogoutResponse{Message: "Logout successful"})
+		return c.JSON(models.SimpleResponse{Message: "Logout successful"})
 	}
 
 	go func() {
 		mappingKey := fmt.Sprintf("active:%s", email)
-		cp.redis.DeleteSession(context.TODO(), cookie, mappingKey)
+		cp.redis.DeleteSession(cookie, mappingKey)
 	}()
 
 	c.ClearCookie("session")
 
-	return c.JSON(models.LogoutResponse{
+	return c.JSON(models.SimpleResponse{
 		Message: "Logout successful",
 	})
 }
