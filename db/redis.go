@@ -23,13 +23,11 @@ var (
 		local new_session_data = ARGV[1]
 		local duration = ARGV[2]
 
-		-- Check for old session and delete if exists
 		local old_session_key = redis.call("GET", mapping_key)
 		if old_session_key then
 			redis.call("DEL", old_session_key)
 		end
 
-		-- Set new session and update mapping
 		redis.call("SET", mapping_key, new_session_key, "EX", duration)
 		redis.call("SET", new_session_key, new_session_data, "EX", duration)
 
@@ -40,10 +38,8 @@ var (
 		local mapping_key = KEYS[1]
 		local session_id = ARGV[1]
 		
-		-- Always delete the session data
 		redis.call("DEL", session_id)
 		
-		-- Only delete the mapping if it points to this session
 		if redis.call("GET", mapping_key) == session_id then
 			redis.call("DEL", mapping_key)
 		end

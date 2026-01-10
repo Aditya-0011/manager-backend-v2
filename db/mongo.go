@@ -10,15 +10,21 @@ import (
 )
 
 const (
-	messagesCollection = "messages"
-	usersCollection    = "users"
+	messageCollection    = "message"
+	userCollection       = "user"
+	technologyCollection = "technology"
+	projectCollection    = "project"
+	experienceCollection = "experience"
 )
 
 type MongoDBParams struct {
-	client             *mongo.Client
-	database           *mongo.Database
-	MessagesCollection string
-	UsersCollection    string
+	client               *mongo.Client
+	database             *mongo.Database
+	MessageCollection    string
+	UserCollection       string
+	TechnologyCollection string
+	ProjectCollection    string
+	ExperienceCollection string
 }
 
 func ConnectMongoDB(uri, databaseName string) (*MongoDBParams, error) {
@@ -37,10 +43,13 @@ func ConnectMongoDB(uri, databaseName string) (*MongoDBParams, error) {
 	log.Println("Connected to MongoDB!")
 
 	return &MongoDBParams{
-		client:   client,
-		database: client.Database(databaseName),
-		MessagesCollection: messagesCollection,
-		UsersCollection:    usersCollection,
+		client:               client,
+		database:             client.Database(databaseName),
+		MessageCollection:    messageCollection,
+		UserCollection:       userCollection,
+		TechnologyCollection: technologyCollection,
+		ProjectCollection:    projectCollection,
+		ExperienceCollection: experienceCollection,
 	}, nil
 }
 

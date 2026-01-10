@@ -23,9 +23,13 @@ func Authenticate(redis *db.RedisParams) fiber.Handler {
 			development = "false"
 		}
 
-		userData, err := redis.GetSession(c.Context(),sessionKey)
+		userData, err := redis.GetSession(c.Context(), sessionKey)
 		if err != nil {
-			log.Printf("Redis Error: %v", err)
+			if err.Error() != "invalid session" {
+				log.Printf("Redis Error: %v", err)
+				c.ClearCookie("session")
+				return fiber.NewError(fiber.ErrInternalServerError.Code, "Logged out due to security reasons")
+			}
 			c.ClearCookie("session")
 			return fiber.NewError(fiber.ErrUnauthorized.Code, "Invalid Session")
 		}

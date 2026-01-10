@@ -27,8 +27,8 @@ type (
 	}
 
 	UserBioFromDB struct {
-		About      string `bson:"about"`
-		CoverImage string `bson:"coverImage"`
+		About      string        `bson:"about"`
+		CoverImage string        `bson:"coverImage"`
 		UpdatedAt  bson.DateTime `bson:"updatedAt"`
 	}
 

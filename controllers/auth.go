@@ -43,9 +43,9 @@ func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
 	defer cancel()
 
-	users := cp.mongo.Collection(cp.mongo.UsersCollection)
+	collection := cp.mongo.Collection(cp.mongo.UserCollection)
 
-	err := users.FindOne(ctx, bson.M{"email": req.Email}).Decode(&userFromDB)
+	err := collection.FindOne(ctx, bson.M{"email": req.Email}).Decode(&userFromDB)
 
 	if err == mongo.ErrNoDocuments {
 		hashedPassword, err := utils.GenerateHash(req.Password)
@@ -61,7 +61,7 @@ func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
 			UpdatedAt:  bson.DateTime(time.Now().UnixMilli()),
 		}
 
-		result, err := users.InsertOne(ctx, newUser)
+		result, err := collection.InsertOne(ctx, newUser)
 		if err != nil {
 			return fiber.ErrInternalServerError
 		}

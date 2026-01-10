@@ -12,7 +12,7 @@ import (
 func UserService(app *fiber.App, mongo *db.MongoDBParams, redis *db.RedisParams) {
 	userController := controllers.UserController(mongo)
 
-	api := app.Group("/users")
+	api := app.Group("/user")
 	{
 		api.Get("/health", userController.Health)
 		authenticated := api.Group("/", middlewares.Authenticate(redis))

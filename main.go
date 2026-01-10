@@ -19,11 +19,11 @@ func (v *structValidator) Validate(out any) error {
 }
 
 func main() {
-	databases, err := db.Setup()
+	database, err := db.Setup()
 	if err != nil {
 		log.Fatal("Failed to setup databases:", err)
 	}
-	defer databases.Cleanup()
+	defer database.Cleanup()
 
 	app := fiber.New(fiber.Config{
 		StructValidator: &structValidator{validate: validator.New()},
@@ -33,7 +33,7 @@ func main() {
 		return c.SendString("Root working!")
 	})
 
-	services.Setup(app, databases.Mongo, databases.Redis)
+	services.Setup(app, database.Mongo, database.Redis)
 
 	log.Fatal(app.Listen(":3000"))
 }
