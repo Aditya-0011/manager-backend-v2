@@ -4,11 +4,11 @@ import "go.mongodb.org/mongo-driver/v2/bson"
 
 type (
 	User struct {
-		Id         bson.ObjectID `bson:"_id"`
 		Email      string
 		Password   string
 		About      string
 		CoverImage string
+		Id         bson.ObjectID `bson:"_id"`
 		UpdatedAt  bson.DateTime
 	}
 
@@ -21,9 +21,9 @@ type (
 	}
 
 	UserCreadentialsFromDB struct {
-		Id       bson.ObjectID `bson:"_id"`
 		Email    string        `bson:"email"`
 		Password string        `bson:"password"`
+		Id       bson.ObjectID `bson:"_id"`
 	}
 
 	UserBioFromDB struct {

@@ -14,6 +14,7 @@ import (
 
 const (
 	sessionDuration = 15 * time.Minute
+	timeoutDuration = 10 * time.Second
 )
 
 var (
@@ -59,9 +60,19 @@ func ConnectRedis(uri string) (*RedisParams, error) {
 		return nil, err
 	}
 
+	opt.PoolSize = 50
+	opt.MinIdleConns = 10
+	opt.MaxIdleConns = 25
+	opt.ConnMaxIdleTime = 30 * time.Second
+	opt.ConnMaxLifetime = 5 * time.Minute
+	opt.PoolTimeout = 4 * time.Second
+	opt.DialTimeout = 5 * time.Second
+	opt.ReadTimeout = 3 * time.Second
+	opt.WriteTimeout = 3 * time.Second
+
 	client := redis.NewClient(opt)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutDuration)
 	defer cancel()
 
 	if err := client.Ping(ctx).Err(); err != nil {
@@ -77,7 +88,7 @@ func ConnectRedis(uri string) (*RedisParams, error) {
 }
 
 func (r *RedisParams) CreateSession(ctx context.Context, userId, userEmail string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeoutDuration)
 	defer cancel()
 
 	mappingKey := fmt.Sprintf("active:%s", userEmail)
@@ -106,7 +117,7 @@ func (r *RedisParams) CreateSession(ctx context.Context, userId, userEmail strin
 }
 
 func (r *RedisParams) GetSession(ctx context.Context, key string) (models.Token, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeoutDuration)
 	defer cancel()
 
 	val, err := r.client.Get(ctx, key).Result()
@@ -126,7 +137,7 @@ func (r *RedisParams) GetSession(ctx context.Context, key string) (models.Token,
 }
 
 func (r *RedisParams) ExtendSession(sessionId, mappingKey string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutDuration)
 	defer cancel()
 
 	pipe := r.client.Pipeline()
@@ -137,7 +148,7 @@ func (r *RedisParams) ExtendSession(sessionId, mappingKey string) error {
 }
 
 func (r *RedisParams) DeleteSession(sessionId, mappingKey string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutDuration)
 	defer cancel()
 
 	return deleteSessionScript.Run(ctx, r.client, []string{mappingKey}, sessionId).Err()

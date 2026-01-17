@@ -40,7 +40,7 @@ func (cp *AuthControllerParams) Login(c fiber.Ctx) error {
 
 	var userFromDB models.UserCreadentialsFromDB
 
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
 	collection := cp.mongo.Collection(cp.mongo.UserCollection)

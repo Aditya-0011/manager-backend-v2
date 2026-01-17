@@ -40,7 +40,7 @@ func (cp *UserControllerParams) GetUserData(c fiber.Ctx) error {
 		return fiber.ErrInternalServerError
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
 	collection := cp.mongo.Collection(cp.mongo.UserCollection)
@@ -67,6 +67,7 @@ func (cp *UserControllerParams) GetUserData(c fiber.Ctx) error {
 	return c.JSON(models.UserDetailsResponse{
 		About:      result.About,
 		CoverImage: result.CoverImage,
+		UpdatedAt:  result.UpdatedAt.Time().Unix(),
 	})
 }
 
@@ -84,7 +85,7 @@ func (cp *UserControllerParams) EditUserData(c fiber.Ctx) error {
 		return fiber.ErrInternalServerError
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
 	collection := cp.mongo.Collection(cp.mongo.UserCollection)

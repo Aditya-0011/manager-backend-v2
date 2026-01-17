@@ -2,15 +2,171 @@ package controllers
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"manager-backend/db"
 	"manager-backend/models"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
+
+const (
+	layout = "January-2006"
+)
+
+var (
+	technologySummaryProjection = options.Find().SetProjection(
+		bson.M{
+			"name":             1,
+			"imageUrl":         1,
+			"fallbackImageUrl": 1,
+			"_id":              1,
+		},
+	)
+	projectSummaryProjection = options.FindOne().SetProjection(
+		bson.M{
+			"name": 1,
+			"_id":  1,
+		},
+	)
+)
+
+func (cp *PortfolioControllerParams) getTechnologySummary(ctx context.Context, technologies []string) ([]models.TechnologySummary, error) {
+	collection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
+
+	objectIds := make([]bson.ObjectID, len(technologies))
+	for i, id := range technologies {
+		_id, err := bson.ObjectIDFromHex(id)
+		if err != nil {
+			return nil, err
+		}
+		objectIds[i] = _id
+	}
+
+	cursor, err := collection.Find(ctx, bson.M{
+		"_id": bson.M{"$in": objectIds},
+	}, technologySummaryProjection)
+
+	var results []models.TechnologySummary
+	err = cursor.All(ctx, &results)
+
+	return results, err
+}
+
+func (cp *PortfolioControllerParams) createExperienceDocument(
+	ctx context.Context,
+	technologies []string,
+	positionsReq []models.PositionWrite,
+	company string,
+) (models.Experience, error) {
+	technologySummary, err := cp.getTechnologySummary(ctx, technologies)
+	if err != nil {
+		return models.Experience{}, err
+	}
+
+	projectCollection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+	positions := make([]models.Position, len(positionsReq))
+
+	var earliestStart time.Time
+	var latestEnd time.Time
+	var finalEnd string
+
+	for i, x := range positionsReq {
+		displayPositionEnd := "Present"
+		var currentPosEnd time.Time
+
+		if x.End == nil || *x.End == "" {
+			currentPosEnd = time.Now()
+			displayPositionEnd = "Present"
+		} else {
+			parsedEnd, err := time.Parse(layout, *x.End)
+			if err != nil {
+				return models.Experience{}, fmt.Errorf("Invalid End Date format in position %d", i) //fiber.NewError(fiber.ErrBadRequest.Code, "Invalid End Date format in position "+fmt.Sprint(i))
+			}
+			currentPosEnd = parsedEnd
+			displayPositionEnd = *x.End
+		}
+
+		parsedStart, err := time.Parse(layout, x.Start)
+		if err != nil {
+			return models.Experience{}, fmt.Errorf("Invalid Start Date format in position %d", i)
+		}
+
+		if i == 0 {
+			earliestStart = parsedStart
+		}
+
+		if i == len(positionsReq)-1 {
+			latestEnd = currentPosEnd
+			finalEnd = displayPositionEnd
+		}
+
+		projectSummary := make([]models.ProjectSummary, len(x.Projects))
+		for j, projectId := range x.Projects {
+			id, err := bson.ObjectIDFromHex(projectId)
+			if err != nil {
+				log.Printf("Error: %v", err)
+				return models.Experience{}, err
+			}
+
+			var project models.ProjectSummary
+
+			err = projectCollection.FindOne(ctx, bson.M{"_id": id}, projectSummaryProjection).Decode(&project)
+			if err != nil {
+				log.Printf("Error: %v", err)
+				return models.Experience{}, err
+			}
+
+			projectSummary[j] = project
+		}
+
+		positions[i] = models.Position{
+			Projects: projectSummary,
+			Role:     x.Role,
+			Start:    x.Start,
+			End:      displayPositionEnd,
+			WorkDone: x.WorkDone,
+		}
+	}
+
+	years := latestEnd.Year() - earliestStart.Year()
+	months := int(latestEnd.Month()) - int(earliestStart.Month())
+	totalMonths := max((years*12)+months+1, 1)
+
+	yrs := totalMonths / 12
+	mos := totalMonths % 12
+
+	tenure := ""
+	if yrs > 0 {
+		if mos > 0 {
+			tenure = fmt.Sprintf("%d yr %d mos", yrs, mos)
+		} else {
+			tenure = fmt.Sprintf("%d yr", yrs)
+		}
+	} else {
+		if totalMonths == 1 {
+			tenure = "1 month"
+		} else {
+			tenure = fmt.Sprintf("%d mos", totalMonths)
+		}
+	}
+
+	return models.Experience{
+		Id:           bson.NewObjectID(),
+		Positions:    positions,
+		Technologies: technologySummary,
+		Company:      company,
+		Start:        positionsReq[0].Start,
+		End:          finalEnd,
+		Tenure:       tenure,
+		UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
+	}, nil
+}
 
 type PortfolioControllerParams struct {
 	mongo *db.MongoDBParams
@@ -26,8 +182,8 @@ func (cp *PortfolioControllerParams) Health(c fiber.Ctx) error {
 	return c.SendString("Portfolio Service is healthy")
 }
 
-func (cp *PortfolioControllerParams) GetAllMessages(c fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+func (cp *PortfolioControllerParams) GetMessages(c fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
 	collection := cp.mongo.Collection(cp.mongo.MessageCollection)
@@ -64,13 +220,12 @@ func (cp *PortfolioControllerParams) DeleteMessage(c fiber.Ctx) error {
 		return fiber.ErrInternalServerError
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
 	collection := cp.mongo.Collection(cp.mongo.MessageCollection)
-	filter := bson.M{"_id": _id}
 
-	result, err := collection.DeleteOne(ctx, filter)
+	result, err := collection.DeleteOne(ctx, bson.M{"_id": _id})
 	if err != nil {
 		log.Printf("MongoDB Error: %v", err)
 		return fiber.ErrInternalServerError
@@ -85,8 +240,8 @@ func (cp *PortfolioControllerParams) DeleteMessage(c fiber.Ctx) error {
 	})
 }
 
-func (cp *PortfolioControllerParams) GetAllTechnologies(c fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+func (cp *PortfolioControllerParams) GetTechnologies(c fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
 	collection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
@@ -116,7 +271,7 @@ func (cp *PortfolioControllerParams) GetAllTechnologies(c fiber.Ctx) error {
 func (cp *PortfolioControllerParams) CreateTechnology(c fiber.Ctx) error {
 	req := c.Locals("payload").(models.TechnologyCreateRequest)
 
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
 	collection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
@@ -141,14 +296,24 @@ func (cp *PortfolioControllerParams) UpdateTechnology(c fiber.Ctx) error {
 		return fiber.ErrInternalServerError
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
-	collection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
+	technologyCollection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
+	projectCollection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+	experienceCollection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
 
-	filter := bson.M{"_id": _id}
+	updateDoc := bson.M{
+		"name":             req.Name,
+		"imageUrl":         req.ImageURL,
+		"fallbackImageUrl": req.FallbackImageURL,
+		"category":         req.Category,
+		"updatedAt":        bson.DateTime(time.Now().UnixMilli()),
+	}
 
-	result, err := collection.ReplaceOne(ctx, filter, req)
+	technologyCollectionUpdateResult, err := technologyCollection.UpdateOne(ctx, bson.M{"_id": _id}, bson.M{
+		"$set": updateDoc,
+	})
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return fiber.NewError(fiber.ErrNotFound.Code, "Technology not found")
@@ -156,9 +321,40 @@ func (cp *PortfolioControllerParams) UpdateTechnology(c fiber.Ctx) error {
 		log.Printf("MongoDB Error: %v", err)
 		return fiber.ErrInternalServerError
 	}
-
-	if result.MatchedCount == 0 {
+	if technologyCollectionUpdateResult.ModifiedCount == 0 {
 		return fiber.NewError(fiber.ErrNotFound.Code, "Technology not updated")
+	}
+
+	_, err = projectCollection.UpdateMany(ctx,
+		bson.M{"technologies._id": _id},
+		bson.M{"$set": bson.M{
+			"technologies.$.name":             req.Name,
+			"technologies.$.imageUrl":         req.ImageURL,
+			"technologies.$.fallbackImageUrl": req.FallbackImageURL,
+		}},
+	)
+	if err != nil {
+		if err == mongo.ErrNoDocuments {
+			return fiber.NewError(fiber.ErrNotFound.Code, "Technology not updated in projects")
+		}
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	_, err = experienceCollection.UpdateMany(ctx,
+		bson.M{"technologies._id": _id},
+		bson.M{"$set": bson.M{
+			"technologies.$.name":             req.Name,
+			"technologies.$.imageUrl":         req.ImageURL,
+			"technologies.$.fallbackImageUrl": req.FallbackImageURL,
+		}},
+	)
+	if err != nil {
+		if err == mongo.ErrNoDocuments {
+			return fiber.NewError(fiber.ErrNotFound.Code, "Technology not updated in experiences")
+		}
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
 	}
 
 	return c.JSON(models.SimpleResponse{
@@ -174,14 +370,14 @@ func (cp *PortfolioControllerParams) DeleteTechnology(c fiber.Ctx) error {
 		log.Printf("Error: %v", err)
 		return fiber.ErrInternalServerError
 	}
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
-	collection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
+	technologyCollection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
+	projectCollection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+	experienceCollection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
 
-	filter := bson.M{"_id": _id}
-
-	result, err := collection.DeleteOne(ctx, filter)
+	technologyCollectionDeleteResult, err := technologyCollection.DeleteOne(ctx, bson.M{"_id": _id})
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
 			return fiber.NewError(fiber.ErrNotFound.Code, "Technology not found")
@@ -189,12 +385,344 @@ func (cp *PortfolioControllerParams) DeleteTechnology(c fiber.Ctx) error {
 		log.Printf("MongoDB Error: %v", err)
 		return fiber.ErrInternalServerError
 	}
-
-	if result.DeletedCount == 0 {
+	if technologyCollectionDeleteResult.DeletedCount == 0 {
 		return fiber.NewError(fiber.ErrNotFound.Code, "Technology not deleted")
+	}
+
+	_, err = projectCollection.UpdateMany(ctx,
+		bson.M{"technologies._id": _id},
+		bson.M{"$pull": bson.M{"technologies": bson.M{"_id": _id}}},
+	)
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	_, err = experienceCollection.UpdateMany(ctx,
+		bson.M{"technologies._id": _id},
+		bson.M{"$pull": bson.M{"technologies": bson.M{"_id": _id}}},
+	)
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
 	}
 
 	return c.JSON(models.SimpleResponse{
 		Message: "Technology deleted successfully",
+	})
+}
+
+func (cp *PortfolioControllerParams) GetProjects(c fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
+	defer cancel()
+
+	collection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+
+	var result []models.Project
+
+	cursor, err := collection.Find(ctx, bson.M{})
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+	defer cursor.Close(ctx)
+
+	err = cursor.All(ctx, &result)
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	if len(result) == 0 {
+		return c.JSON([]models.Project{})
+	}
+
+	return c.JSON(result)
+}
+
+func (cp *PortfolioControllerParams) CreateProject(c fiber.Ctx) error {
+	req := c.Locals("payload").(models.ProjectCreateRequest)
+
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
+	defer cancel()
+
+	collection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+
+	technologySummary, err := cp.getTechnologySummary(ctx, req.Technologies)
+	if err != nil {
+		return fiber.ErrInternalServerError
+	}
+
+	doc := models.Project{
+		Id:           bson.NewObjectID(),
+		Technologies: technologySummary,
+		Name:         req.Name,
+		Description:  req.Description,
+		ImageURL:     req.ImageURL,
+		ProjectURL:   req.ProjectURL,
+		UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
+	}
+
+	_, err = collection.InsertOne(ctx, doc)
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	return c.JSON(models.SimpleResponse{
+		Message: "Project created successfully",
+	})
+}
+
+func (cp *PortfolioControllerParams) UpdateProject(c fiber.Ctx) error {
+	req := c.Locals("payload").(models.ProjectUpdateRequest)
+
+	_id, err := bson.ObjectIDFromHex(req.Id)
+	if err != nil {
+		log.Printf("Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
+	defer cancel()
+
+	projectCollection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+	experienceCollection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
+
+	technologySummary, err := cp.getTechnologySummary(ctx, req.Technologies)
+	if err != nil {
+		return fiber.ErrInternalServerError
+	}
+
+	updateDoc := bson.M{
+		"technologies": technologySummary,
+		"name":         req.Name,
+		"description":  req.Description,
+		"imageUrl":     req.ImageURL,
+		"projectUrl":   req.ProjectURL,
+		"updatedAt":    bson.DateTime(time.Now().UnixMilli()),
+	}
+
+	projectCollectionUpdateResult, err := projectCollection.UpdateOne(ctx, bson.M{"_id": _id}, bson.M{
+		"$set": updateDoc,
+	})
+	if err != nil {
+		if err == mongo.ErrNoDocuments {
+			return fiber.NewError(fiber.ErrNotFound.Code, "Project not found")
+		}
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+	if projectCollectionUpdateResult.ModifiedCount == 0 {
+		return fiber.NewError(fiber.ErrNotFound.Code, "Project not updated")
+	}
+
+	_, err = experienceCollection.UpdateMany(
+		ctx,
+		bson.M{"positions.projects._id": _id},
+		bson.M{
+			"$set": bson.M{
+				"positions.$[].projects.$[project].name": req.Name,
+			},
+		},
+		options.UpdateMany().SetArrayFilters([]any{
+			bson.M{"project._id": _id},
+		}),
+	)
+
+	if err != nil {
+		if err == mongo.ErrNoDocuments {
+			return fiber.NewError(fiber.ErrNotFound.Code, "Project not updated in experiences")
+		}
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	return c.JSON(models.SimpleResponse{
+		Message: "Project updated successfully",
+	})
+}
+
+func (cp *PortfolioControllerParams) DeleteProject(c fiber.Ctx) error {
+	req := c.Locals("payload").(models.DeleteRequest)
+
+	_id, err := bson.ObjectIDFromHex(req.Id)
+	if err != nil {
+		log.Printf("Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
+	defer cancel()
+
+	projectCollection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+	experienceCollection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
+
+	projectCollectionDeleteResult, err := projectCollection.DeleteOne(ctx, bson.M{"_id": _id})
+	if err != nil {
+		if err == mongo.ErrNoDocuments {
+			return fiber.NewError(fiber.ErrNotFound.Code, "Project not found")
+		}
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+	if projectCollectionDeleteResult.DeletedCount == 0 {
+		return fiber.NewError(fiber.ErrNotFound.Code, "Project not deleted")
+	}
+
+	_, err = experienceCollection.UpdateMany(
+		ctx,
+		bson.M{"positions.projects._id": _id},
+		bson.M{
+			"$pull": bson.M{
+				"positions.$[].projects": bson.M{"_id": _id},
+			},
+		},
+	)
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	return c.JSON(models.SimpleResponse{
+		Message: "Project deleted successfully",
+	})
+}
+
+func (cp *PortfolioControllerParams) GetExperiences(c fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
+	defer cancel()
+
+	collection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
+
+	var result []models.Experience
+
+	cursor, err := collection.Find(ctx, bson.M{})
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+	defer cursor.Close(ctx)
+
+	err = cursor.All(ctx, &result)
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	if len(result) == 0 {
+		return c.JSON([]models.Experience{})
+	}
+
+	return c.JSON(result)
+}
+
+func (cp *PortfolioControllerParams) CreateExperience(c fiber.Ctx) error {
+	req := c.Locals("payload").(models.ExperienceCreateRequest)
+
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
+	defer cancel()
+
+	collection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
+
+	doc, err := cp.createExperienceDocument(ctx, req.Technologies, req.Positions, req.Company)
+	if err != nil {
+		if strings.Contains(err.Error(), "Invalid") {
+			return fiber.NewError(fiber.ErrBadRequest.Code, err.Error())
+		}
+		return fiber.ErrInternalServerError
+	}
+
+	doc.Id = bson.NewObjectID()
+
+	_, err = collection.InsertOne(ctx, doc)
+	if err != nil {
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	return c.JSON(models.SimpleResponse{
+		Message: "Experience created successfully",
+	})
+}
+
+func (cp *PortfolioControllerParams) UpdateExperience(c fiber.Ctx) error {
+	req := c.Locals("payload").(models.ExperienceUpdateRequest)
+
+	_id, err := bson.ObjectIDFromHex(req.Id)
+	if err != nil {
+		log.Printf("Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
+	defer cancel()
+
+	collection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
+
+	doc, err := cp.createExperienceDocument(ctx, req.Technologies, req.Positions, req.Company)
+	if err != nil {
+		if strings.Contains(err.Error(), "Invalid") {
+			return fiber.NewError(fiber.ErrBadRequest.Code, err.Error())
+		}
+		return fiber.ErrInternalServerError
+	}
+
+	updateDoc := bson.M{
+		"positions":    doc.Positions,
+		"technologies": doc.Technologies,
+		"company":      doc.Company,
+		"start":        doc.Start,
+		"end":          doc.End,
+		"tenure":       doc.Tenure,
+		"updatedAt":    doc.UpdatedAt,
+	}
+
+	result, err := collection.UpdateOne(ctx, bson.M{"_id": _id}, bson.M{
+		"$set": updateDoc,
+	})
+	if err != nil {
+		if err == mongo.ErrNoDocuments {
+			return fiber.NewError(fiber.ErrNotFound.Code, "Experience not found")
+		}
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+	if result.ModifiedCount == 0 {
+		return fiber.NewError(fiber.ErrNotFound.Code, "Experience not updated")
+	}
+
+	return c.JSON(models.SimpleResponse{
+		Message: "Experience updated successfully",
+	})
+
+}
+
+func (cp *PortfolioControllerParams) DeleteExperience(c fiber.Ctx) error {
+	req := c.Locals("payload").(models.DeleteRequest)
+
+	_id, err := bson.ObjectIDFromHex(req.Id)
+	if err != nil {
+		log.Printf("Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
+	defer cancel()
+
+	collection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
+
+	result, err := collection.DeleteOne(ctx, bson.M{"_id": _id})
+	if err != nil {
+		if err == mongo.ErrNoDocuments {
+			return fiber.NewError(fiber.ErrNotFound.Code, "Experience not found")
+		}
+		log.Printf("MongoDB Error: %v", err)
+		return fiber.ErrInternalServerError
+	}
+	if result.DeletedCount == 0 {
+		return fiber.NewError(fiber.ErrNotFound.Code, "Experience not deleted")
+	}
+
+	return c.JSON(models.SimpleResponse{
+		Message: "Experience deleted successfully",
 	})
 }

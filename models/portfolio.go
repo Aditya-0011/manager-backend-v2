@@ -27,8 +27,8 @@ type (
 		Name             string             `bson:"name" json:"name"`
 		ImageURL         string             `bson:"imageUrl" json:"imageUrl"`
 		FallbackImageURL string             `bson:"fallbackImageUrl" json:"fallbackImageUrl"`
-		UpdatedAt        bson.DateTime      `bson:"updatedAt" json:"updatedAt"`
 		Id               bson.ObjectID      `bson:"_id" json:"id"`
+		UpdatedAt        bson.DateTime      `bson:"updatedAt" json:"updatedAt"`
 		Category         TechnologyCategory `bson:"category" json:"category"`
 	}
 
@@ -60,8 +60,8 @@ type (
 		Description  string              `bson:"description" json:"description"`
 		ImageURL     string              `bson:"imageUrl" json:"imageUrl"`
 		ProjectURL   string              `bson:"projectUrl" json:"projectUrl"`
-		UpdatedAt    bson.DateTime       `bson:"updatedAt" json:"updatedAt"`
 		Id           bson.ObjectID       `bson:"_id" json:"id"`
+		UpdatedAt    bson.DateTime       `bson:"updatedAt" json:"updatedAt"`
 	}
 
 	ProjectSummary struct {
@@ -86,37 +86,41 @@ type (
 		ProjectURL   string   `bson:"projectUrl" json:"projectUrl" validate:"required,url"`
 	}
 
-	position struct {
+	Position struct {
 		Projects []ProjectSummary `bson:"projects" json:"projects"`
 		Role     string           `bson:"role" json:"role"`
-		Tenure   string           `bson:"tenure" json:"tenure"`
+		Start    string           `bson:"start" json:"start"`
+		End      string           `bson:"end" json:"end"`
 		WorkDone string           `bson:"workDone" json:"workDone"`
 	}
 
-	positionWrite struct {
+	PositionWrite struct {
 		Projects []string `bson:"projects" json:"projects" validate:"required,dive,mongodb"`
 		Role     string   `bson:"role" json:"role" validate:"required"`
-		Tenure   string   `bson:"tenure" json:"tenure" validate:"required"`
+		Start    string   `bson:"start" json:"start" validate:"required"`
 		WorkDone string   `bson:"workDone" json:"workDone" validate:"required"`
+		End      *string  `bson:"end" json:"end" validate:"omitempty"`
 	}
 
 	Experience struct {
-		Positions    []position          `bson:"positions" json:"positions"`
+		Positions    []Position          `bson:"positions" json:"positions"`
 		Technologies []TechnologySummary `bson:"technologies" json:"technologies"`
 		Company      string              `bson:"company" json:"company"`
+		Start        string              `bson:"start" json:"start"`
+		End          string              `bson:"end" json:"end"`
 		Tenure       string              `bson:"tenure" json:"tenure"`
-		UpdatedAt    bson.DateTime       `bson:"updatedAt" json:"updatedAt"`
 		Id           bson.ObjectID       `bson:"_id" json:"id"`
+		UpdatedAt    bson.DateTime       `bson:"updatedAt" json:"updatedAt"`
 	}
 
 	ExperienceCreateRequest struct {
-		Positions    []positionWrite `bson:"positions" json:"positions" validate:"required,gt=0,dive"`
+		Positions    []PositionWrite `bson:"positions" json:"positions" validate:"required,gt=0,dive"`
 		Technologies []string        `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
 		Company      string          `bson:"company" json:"company" validate:"required"`
 	}
 
 	ExperienceUpdateRequest struct {
-		Positions    []positionWrite `bson:"positions" json:"positions" validate:"required,gt=0,dive"`
+		Positions    []PositionWrite `bson:"positions" json:"positions" validate:"required,gt=0,dive"`
 		Technologies []string        `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
 		Id           string          `bson:"_id" json:"id" validate:"required,mongodb"`
 		Company      string          `bson:"company" json:"company" validate:"required"`
