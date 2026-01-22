@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"log"
 	"math/rand/v2"
+	"os"
+	"strings"
 
 	"manager-backend/db"
 	"manager-backend/services"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/cors"
 )
 
 var (
@@ -64,8 +67,19 @@ func main() {
 
 	app := fiber.New(fiber.Config{
 		StructValidator: &structValidator{validate: validator.New()},
-		AppName: "Manager Backend",
+		AppName:         "Manager Backend",
 	})
+
+	allowedOrigins := os.Getenv("CORS_ALLOWED_ORIGINS")
+	if allowedOrigins == "" {
+		allowedOrigins = "http://localhost:5173,http://127.0.0.1:5173"
+	}
+
+	app.Use(cors.New(cors.Config{
+		AllowOrigins:     strings.Split(allowedOrigins, ","),
+		AllowCredentials: true,
+		MaxAge:           3600,
+	}))
 
 	app.Get("/health", func(c fiber.Ctx) error {
 		return c.SendString("Root working!")
