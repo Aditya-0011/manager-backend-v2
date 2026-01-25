@@ -45,7 +45,7 @@ var (
 		"Go outside. Nobody is waiting for you there either.",
 		"Your parents change the subject when people ask about you.",
 		"This is the reason why Epstein rejected you.",
-		"This why you could never participate in Diddy parties, either as a guest or the entertainment.",
+		"This why you could never participate in Diddy parties, either as a guest or an entertainment.",
 		"This is why Stephen Hawkings chose some midgets over you.",
 	}
 )
@@ -90,8 +90,8 @@ func main() {
 	app.Use(func(c fiber.Ctx) error {
 		prefix := unmatchedRoutesErrorPrefixes[rand.IntN(len(unmatchedRoutesErrorPrefixes))]
 		message := unmatchedRoutesErrorMessages[rand.IntN(len(unmatchedRoutesErrorMessages))]
-		response := fmt.Sprintf("%s %s", prefix, message)
-		return c.Status(fiber.StatusNotFound).SendString(response)
+		response := fmt.Sprintf("%s:%s", prefix, message)
+		return c.SendString(response)
 	})
 
 	log.Fatal(app.Listen(":3000"))
