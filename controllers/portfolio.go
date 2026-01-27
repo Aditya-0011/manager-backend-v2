@@ -274,9 +274,18 @@ func (cp *PortfolioControllerParams) CreateTechnology(c fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), timeoutDuration)
 	defer cancel()
 
+	doc := models.Technology{
+		Id:               bson.NewObjectID(),
+		Name:             req.Name,
+		ImageURL:         req.ImageURL,
+		FallbackImageURL: req.FallbackImageURL,
+		Category:         req.Category,
+		UpdatedAt:        bson.DateTime(time.Now().UnixMilli()),
+	}
+
 	collection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
 
-	_, err := collection.InsertOne(ctx, req)
+	_, err := collection.InsertOne(ctx, doc)
 	if err != nil {
 		log.Printf("MongoDB Error: %v", err)
 		return fiber.ErrInternalServerError
