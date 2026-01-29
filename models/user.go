@@ -1,6 +1,10 @@
 package models
 
-import "go.mongodb.org/mongo-driver/v2/bson"
+import (
+	"strings"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
 
 type (
 	User struct {
@@ -43,3 +47,8 @@ type (
 		CoverImage string `json:"coverImage" validate:"required,url"`
 	}
 )
+
+func (r *UserEditRequest) Trim() {
+	r.About = strings.TrimSpace(r.About)
+	r.CoverImage = strings.TrimSpace(r.CoverImage)
+}

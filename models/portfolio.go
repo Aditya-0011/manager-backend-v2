@@ -1,6 +1,10 @@
 package models
 
-import "go.mongodb.org/mongo-driver/v2/bson"
+import (
+	"strings"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
 
 type TechnologyCategory int8
 
@@ -126,3 +130,77 @@ type (
 		Company      string          `bson:"company" json:"company" validate:"required"`
 	}
 )
+
+func (r *TechnologyCreateRequest) Trim() {
+	r.Name = strings.TrimSpace(r.Name)
+	r.ImageURL = strings.TrimSpace(r.ImageURL)
+	r.FallbackImageURL = strings.TrimSpace(r.FallbackImageURL)
+}
+
+func (r *TechnologyUpdateRequest) Trim() {
+	r.Id = strings.TrimSpace(r.Id)
+	r.Name = strings.TrimSpace(r.Name)
+	r.ImageURL = strings.TrimSpace(r.ImageURL)
+	r.FallbackImageURL = strings.TrimSpace(r.FallbackImageURL)
+}
+
+func (r *ProjectCreateRequest) Trim() {
+	r.Name = strings.TrimSpace(r.Name)
+	r.Description = strings.TrimSpace(r.Description)
+	r.ImageURL = strings.TrimSpace(r.ImageURL)
+	r.ProjectURL = strings.TrimSpace(r.ProjectURL)
+	for i := range r.Technologies {
+		r.Technologies[i] = strings.TrimSpace(r.Technologies[i])
+	}
+}
+
+func (r *ProjectUpdateRequest) Trim() {
+	r.Id = strings.TrimSpace(r.Id)
+	r.Name = strings.TrimSpace(r.Name)
+	r.Description = strings.TrimSpace(r.Description)
+	r.ImageURL = strings.TrimSpace(r.ImageURL)
+	r.ProjectURL = strings.TrimSpace(r.ProjectURL)
+	for i := range r.Technologies {
+		r.Technologies[i] = strings.TrimSpace(r.Technologies[i])
+	}
+}
+
+func (p *PositionWrite) Trim() {
+	p.Role = strings.TrimSpace(p.Role)
+	p.Start = strings.TrimSpace(p.Start)
+	p.WorkDone = strings.TrimSpace(p.WorkDone)
+
+	if p.End != nil {
+		trimmedEnd := strings.TrimSpace(*p.End)
+		p.End = &trimmedEnd
+	}
+
+	for i := range p.Projects {
+		p.Projects[i] = strings.TrimSpace(p.Projects[i])
+	}
+}
+
+func (r *ExperienceCreateRequest) Trim() {
+	r.Company = strings.TrimSpace(r.Company)
+
+	for i := range r.Positions {
+		r.Positions[i].Trim()
+	}
+
+	for i := range r.Technologies {
+		r.Technologies[i] = strings.TrimSpace(r.Technologies[i])
+	}
+}
+
+func (r *ExperienceUpdateRequest) Trim() {
+	r.Id = strings.TrimSpace(r.Id)
+	r.Company = strings.TrimSpace(r.Company)
+
+	for i := range r.Positions {
+		r.Positions[i].Trim()
+	}
+
+	for i := range r.Technologies {
+		r.Technologies[i] = strings.TrimSpace(r.Technologies[i])
+	}
+}

@@ -1,5 +1,7 @@
 package models
 
+import "strings"
+
 type (
 	LoginRequest struct {
 		Email    string `json:"email" validate:"required,email"`
@@ -11,3 +13,8 @@ type (
 		Email string `json:"email"`
 	}
 )
+
+func (r *LoginRequest) Trim() {
+	r.Email = strings.TrimSpace(r.Email)
+	r.Password = strings.TrimSpace(r.Password)
+}

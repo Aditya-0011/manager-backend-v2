@@ -28,7 +28,7 @@ var (
 			"_id":              1,
 		},
 	)
-	projectSummaryProjection = options.FindOne().SetProjection(
+	projectSummaryProjection = options.Find().SetProjection(
 		bson.M{
 			"name": 1,
 			"_id":  1,
@@ -58,6 +58,46 @@ func (cp *PortfolioControllerParams) getTechnologySummary(ctx context.Context, t
 	return results, err
 }
 
+func (cp *PortfolioControllerParams) getProjectSummaryMap(ctx context.Context, projectIDs []string) (map[string]models.ProjectSummary, error) {
+	collection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+
+	uniqueIdMap := make(map[string]bson.ObjectID, len(projectIDs))
+	for _, idStr := range projectIDs {
+		if _, exists := uniqueIdMap[idStr]; !exists {
+			id, err := bson.ObjectIDFromHex(idStr)
+			if err != nil {
+				return nil, err
+			}
+			uniqueIdMap[idStr] = id
+		}
+	}
+
+	objectIds := make([]bson.ObjectID, 0, len(uniqueIdMap))
+	for _, oid := range uniqueIdMap {
+		objectIds = append(objectIds, oid)
+	}
+
+	cursor, err := collection.Find(ctx, bson.M{
+		"_id": bson.M{"$in": objectIds},
+	}, projectSummaryProjection)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	var results []models.ProjectSummary
+	if err := cursor.All(ctx, &results); err != nil {
+		return nil, err
+	}
+
+	lookup := make(map[string]models.ProjectSummary, len(results))
+	for _, p := range results {
+		lookup[p.Id.Hex()] = p
+	}
+
+	return lookup, nil
+}
+
 func (cp *PortfolioControllerParams) createExperienceDocument(
 	ctx context.Context,
 	technologies []string,
@@ -69,7 +109,16 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 		return models.Experience{}, err
 	}
 
-	projectCollection := cp.mongo.Collection(cp.mongo.ProjectCollection)
+	var allProjectIDs []string
+	for _, pos := range positionsReq {
+		allProjectIDs = append(allProjectIDs, pos.Projects...)
+	}
+
+	projectMap, err := cp.getProjectSummaryMap(ctx, allProjectIDs)
+	if err != nil {
+		return models.Experience{}, err
+	}
+
 	positions := make([]models.Position, len(positionsReq))
 
 	var earliestStart time.Time
@@ -106,27 +155,17 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 			finalEnd = displayPositionEnd
 		}
 
-		projectSummary := make([]models.ProjectSummary, len(x.Projects))
-		for j, projectId := range x.Projects {
-			id, err := bson.ObjectIDFromHex(projectId)
-			if err != nil {
-				log.Printf("Error: %v", err)
-				return models.Experience{}, err
+		projectSummaries := make([]models.ProjectSummary, len(x.Projects))
+		for j, pID := range x.Projects {
+			summary, ok := projectMap[pID]
+			if !ok {
+				return models.Experience{}, fmt.Errorf("project not found: %s", pID)
 			}
-
-			var project models.ProjectSummary
-
-			err = projectCollection.FindOne(ctx, bson.M{"_id": id}, projectSummaryProjection).Decode(&project)
-			if err != nil {
-				log.Printf("Error: %v", err)
-				return models.Experience{}, err
-			}
-
-			projectSummary[j] = project
+			projectSummaries[j] = summary
 		}
 
 		positions[i] = models.Position{
-			Projects: projectSummary,
+			Projects: projectSummaries,
 			Role:     x.Role,
 			Start:    x.Start,
 			End:      displayPositionEnd,
