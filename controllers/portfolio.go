@@ -20,7 +20,7 @@ const (
 )
 
 var (
-	technologySummaryProjection = options.Find().SetProjection(
+	technologySummaryProjection = options.Find().SetSort(bson.M{"name": 1}).SetProjection(
 		bson.M{
 			"name":             1,
 			"imageUrl":         1,
@@ -55,7 +55,15 @@ func (cp *PortfolioControllerParams) getTechnologySummary(ctx context.Context, t
 	var results []models.TechnologySummary
 	err = cursor.All(ctx, &results)
 
-	return results, err
+	if err != nil {
+		return nil, err
+	}
+
+	if len(results) != len(technologies) {
+		return nil, fmt.Errorf("Invalid: One or more technologies not found")
+	}
+
+	return results, nil
 }
 
 func (cp *PortfolioControllerParams) getProjectSummaryMap(ctx context.Context, projectIDs []string) (map[string]models.ProjectSummary, error) {
@@ -103,10 +111,33 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 	technologies []string,
 	positionsReq []models.PositionWrite,
 	company string,
+	id *bson.ObjectID,
 ) (models.Experience, error) {
+	if id == nil {
+		newId := bson.NewObjectID()
+		id = &newId
+	}
+
 	technologySummary, err := cp.getTechnologySummary(ctx, technologies)
 	if err != nil {
 		return models.Experience{}, err
+	}
+
+	if len(technologySummary) == 0 {
+		technologySummary = []models.TechnologySummary{}
+	}
+
+	if len(positionsReq) == 0 {
+		return models.Experience{
+			Id:           *id,
+			Positions:    []models.Position{},
+			Technologies: technologySummary,
+			Company:      company,
+			Start:        "",
+			End:          "",
+			Tenure:       "",
+			UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
+		}, nil
 	}
 
 	var allProjectIDs []string
@@ -159,7 +190,7 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 		for j, pID := range x.Projects {
 			summary, ok := projectMap[pID]
 			if !ok {
-				return models.Experience{}, fmt.Errorf("project not found: %s", pID)
+				return models.Experience{}, fmt.Errorf("Project not found: %s", pID)
 			}
 			projectSummaries[j] = summary
 		}
@@ -196,7 +227,7 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 	}
 
 	return models.Experience{
-		Id:           bson.NewObjectID(),
+		Id:           *id,
 		Positions:    positions,
 		Technologies: technologySummary,
 		Company:      company,
@@ -498,7 +529,14 @@ func (cp *PortfolioControllerParams) CreateProject(c fiber.Ctx) error {
 
 	technologySummary, err := cp.getTechnologySummary(ctx, req.Technologies)
 	if err != nil {
+		if strings.Contains(err.Error(), "Invalid") {
+			return fiber.NewError(fiber.ErrBadRequest.Code, strings.TrimPrefix(err.Error(), "Invalid: "))
+		}
 		return fiber.ErrInternalServerError
+	}
+
+	if len(technologySummary) == 0 {
+		technologySummary = []models.TechnologySummary{}
 	}
 
 	doc := models.Project{
@@ -508,6 +546,7 @@ func (cp *PortfolioControllerParams) CreateProject(c fiber.Ctx) error {
 		Description:  req.Description,
 		ImageURL:     req.ImageURL,
 		ProjectURL:   req.ProjectURL,
+		GithubURL:    req.GithubURL,
 		UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
 	}
 
@@ -539,7 +578,14 @@ func (cp *PortfolioControllerParams) UpdateProject(c fiber.Ctx) error {
 
 	technologySummary, err := cp.getTechnologySummary(ctx, req.Technologies)
 	if err != nil {
+		if strings.Contains(err.Error(), "Invalid") {
+			return fiber.NewError(fiber.ErrBadRequest.Code, strings.TrimPrefix(err.Error(), "Invalid: "))
+		}
 		return fiber.ErrInternalServerError
+	}
+
+	if len(technologySummary) == 0 {
+		technologySummary = []models.TechnologySummary{}
 	}
 
 	updateDoc := bson.M{
@@ -548,6 +594,7 @@ func (cp *PortfolioControllerParams) UpdateProject(c fiber.Ctx) error {
 		"description":  req.Description,
 		"imageUrl":     req.ImageURL,
 		"projectUrl":   req.ProjectURL,
+		"githubUrl":    req.GithubURL,
 		"updatedAt":    bson.DateTime(time.Now().UnixMilli()),
 	}
 
@@ -672,7 +719,7 @@ func (cp *PortfolioControllerParams) CreateExperience(c fiber.Ctx) error {
 
 	collection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
 
-	doc, err := cp.createExperienceDocument(ctx, req.Technologies, req.Positions, req.Company)
+	doc, err := cp.createExperienceDocument(ctx, req.Technologies, *req.Positions, req.Company, nil)
 	if err != nil {
 		if strings.Contains(err.Error(), "Invalid") {
 			return fiber.NewError(fiber.ErrBadRequest.Code, err.Error())
@@ -707,7 +754,7 @@ func (cp *PortfolioControllerParams) UpdateExperience(c fiber.Ctx) error {
 
 	collection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
 
-	doc, err := cp.createExperienceDocument(ctx, req.Technologies, req.Positions, req.Company)
+	doc, err := cp.createExperienceDocument(ctx, req.Technologies, *req.Positions, req.Company, &_id)
 	if err != nil {
 		if strings.Contains(err.Error(), "Invalid") {
 			return fiber.NewError(fiber.ErrBadRequest.Code, err.Error())

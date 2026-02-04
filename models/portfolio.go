@@ -63,9 +63,10 @@ type (
 		Name         string              `bson:"name" json:"name"`
 		Description  string              `bson:"description" json:"description"`
 		ImageURL     string              `bson:"imageUrl" json:"imageUrl"`
-		ProjectURL   string              `bson:"projectUrl" json:"projectUrl"`
 		Id           bson.ObjectID       `bson:"_id" json:"id"`
 		UpdatedAt    bson.DateTime       `bson:"updatedAt" json:"updatedAt"`
+		ProjectURL   *string             `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
+		GithubURL    *string             `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
 	}
 
 	ProjectSummary struct {
@@ -78,7 +79,8 @@ type (
 		Name         string   `bson:"name" json:"name" validate:"required"`
 		Description  string   `bson:"description" json:"description" validate:"required"`
 		ImageURL     string   `bson:"imageUrl" json:"imageUrl" validate:"required,url"`
-		ProjectURL   string   `bson:"projectUrl" json:"projectUrl" validate:"required,url"`
+		ProjectURL   *string  `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
+		GithubURL    *string  `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
 	}
 
 	ProjectUpdateRequest struct {
@@ -87,7 +89,8 @@ type (
 		Name         string   `bson:"name" json:"name" validate:"required"`
 		Description  string   `bson:"description" json:"description" validate:"required"`
 		ImageURL     string   `bson:"imageUrl" json:"imageUrl" validate:"required,url"`
-		ProjectURL   string   `bson:"projectUrl" json:"projectUrl" validate:"required,url"`
+		ProjectURL   *string  `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
+		GithubURL    *string  `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
 	}
 
 	Position struct {
@@ -118,16 +121,16 @@ type (
 	}
 
 	ExperienceCreateRequest struct {
-		Positions    []PositionWrite `bson:"positions" json:"positions" validate:"required,gt=0,dive"`
-		Technologies []string        `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
-		Company      string          `bson:"company" json:"company" validate:"required"`
+		Technologies []string         `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
+		Company      string           `bson:"company" json:"company" validate:"required"`
+		Positions    *[]PositionWrite `bson:"positions" json:"positions,omitempty" validate:"omitempty,gt=0,dive"`
 	}
 
 	ExperienceUpdateRequest struct {
-		Positions    []PositionWrite `bson:"positions" json:"positions" validate:"required,gt=0,dive"`
-		Technologies []string        `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
-		Id           string          `bson:"_id" json:"id" validate:"required,mongodb"`
-		Company      string          `bson:"company" json:"company" validate:"required"`
+		Technologies []string         `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
+		Id           string           `bson:"_id" json:"id" validate:"required,mongodb"`
+		Company      string           `bson:"company" json:"company" validate:"required"`
+		Positions    *[]PositionWrite `bson:"positions" json:"positions,omitempty" validate:"omitempty,gt=0,dive"`
 	}
 )
 
@@ -148,7 +151,14 @@ func (r *ProjectCreateRequest) Trim() {
 	r.Name = strings.TrimSpace(r.Name)
 	r.Description = strings.TrimSpace(r.Description)
 	r.ImageURL = strings.TrimSpace(r.ImageURL)
-	r.ProjectURL = strings.TrimSpace(r.ProjectURL)
+	if r.ProjectURL != nil {
+		trimmedProjectURL := strings.TrimSpace(*r.ProjectURL)
+		r.ProjectURL = &trimmedProjectURL
+	}
+	if r.GithubURL != nil {
+		trimmedGithubURL := strings.TrimSpace(*r.GithubURL)
+		r.GithubURL = &trimmedGithubURL
+	}
 	for i := range r.Technologies {
 		r.Technologies[i] = strings.TrimSpace(r.Technologies[i])
 	}
@@ -159,7 +169,14 @@ func (r *ProjectUpdateRequest) Trim() {
 	r.Name = strings.TrimSpace(r.Name)
 	r.Description = strings.TrimSpace(r.Description)
 	r.ImageURL = strings.TrimSpace(r.ImageURL)
-	r.ProjectURL = strings.TrimSpace(r.ProjectURL)
+	if r.ProjectURL != nil {
+		trimmedProjectURL := strings.TrimSpace(*r.ProjectURL)
+		r.ProjectURL = &trimmedProjectURL
+	}
+	if r.GithubURL != nil {
+		trimmedGithubURL := strings.TrimSpace(*r.GithubURL)
+		r.GithubURL = &trimmedGithubURL
+	}
 	for i := range r.Technologies {
 		r.Technologies[i] = strings.TrimSpace(r.Technologies[i])
 	}
@@ -183,8 +200,10 @@ func (p *PositionWrite) Trim() {
 func (r *ExperienceCreateRequest) Trim() {
 	r.Company = strings.TrimSpace(r.Company)
 
-	for i := range r.Positions {
-		r.Positions[i].Trim()
+	if r.Positions != nil {
+		for i := range *r.Positions {
+			(*r.Positions)[i].Trim()
+		}
 	}
 
 	for i := range r.Technologies {
@@ -196,8 +215,10 @@ func (r *ExperienceUpdateRequest) Trim() {
 	r.Id = strings.TrimSpace(r.Id)
 	r.Company = strings.TrimSpace(r.Company)
 
-	for i := range r.Positions {
-		r.Positions[i].Trim()
+	if r.Positions != nil {
+		for i := range *r.Positions {
+			(*r.Positions)[i].Trim()
+		}
 	}
 
 	for i := range r.Technologies {
