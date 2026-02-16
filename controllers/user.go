@@ -67,7 +67,7 @@ func (cp *UserControllerParams) GetUserData(c fiber.Ctx) error {
 	return c.JSON(models.UserDetailsResponse{
 		About:      result.About,
 		CoverImage: result.CoverImage,
-		UpdatedAt:  result.UpdatedAt.Time().Unix(),
+		UpdatedAt:  result.UpdatedAt,
 	})
 }
 

@@ -36,6 +36,16 @@ var (
 	)
 )
 
+type PortfolioControllerParams struct {
+	mongo *db.MongoDBParams
+}
+
+func PortfolioController(mongo *db.MongoDBParams) *PortfolioControllerParams {
+	return &PortfolioControllerParams{
+		mongo: mongo,
+	}
+}
+
 func (cp *PortfolioControllerParams) getTechnologySummary(ctx context.Context, technologies []string) ([]models.TechnologySummary, error) {
 	collection := cp.mongo.Collection(cp.mongo.TechnologyCollection)
 
@@ -113,6 +123,10 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 	company string,
 	id *bson.ObjectID,
 ) (models.Experience, error) {
+	if len(positionsReq) == 0 {
+		return models.Experience{}, fmt.Errorf("Invalid: At least one position is required")
+	}
+
 	if id == nil {
 		newId := bson.NewObjectID()
 		id = &newId
@@ -127,22 +141,12 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 		technologySummary = []models.TechnologySummary{}
 	}
 
-	if len(positionsReq) == 0 {
-		return models.Experience{
-			Id:           *id,
-			Positions:    []models.Position{},
-			Technologies: technologySummary,
-			Company:      company,
-			Start:        "",
-			End:          "",
-			Tenure:       "",
-			UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
-		}, nil
-	}
-
 	var allProjectIDs []string
 	for _, pos := range positionsReq {
-		allProjectIDs = append(allProjectIDs, pos.Projects...)
+		if pos.Projects == nil || len(*pos.Projects) == 0 {
+			continue
+		}
+		allProjectIDs = append(allProjectIDs, *pos.Projects...)
 	}
 
 	projectMap, err := cp.getProjectSummaryMap(ctx, allProjectIDs)
@@ -186,8 +190,18 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 			finalEnd = displayPositionEnd
 		}
 
-		projectSummaries := make([]models.ProjectSummary, len(x.Projects))
-		for j, pID := range x.Projects {
+		if x.Projects == nil || len(*x.Projects) == 0 {
+			positions[i] = models.Position{
+				Projects: []models.ProjectSummary{},
+				Role:     x.Role,
+				Start:    x.Start,
+				End:      displayPositionEnd,
+				WorkDone: x.WorkDone,
+			}
+			continue
+		}
+		projectSummaries := make([]models.ProjectSummary, len(*x.Projects))
+		for j, pID := range *x.Projects {
 			summary, ok := projectMap[pID]
 			if !ok {
 				return models.Experience{}, fmt.Errorf("Project not found: %s", pID)
@@ -202,6 +216,7 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 			End:      displayPositionEnd,
 			WorkDone: x.WorkDone,
 		}
+
 	}
 
 	years := latestEnd.Year() - earliestStart.Year()
@@ -236,16 +251,6 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 		Tenure:       tenure,
 		UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
 	}, nil
-}
-
-type PortfolioControllerParams struct {
-	mongo *db.MongoDBParams
-}
-
-func PortfolioController(mongo *db.MongoDBParams) *PortfolioControllerParams {
-	return &PortfolioControllerParams{
-		mongo: mongo,
-	}
 }
 
 func (cp *PortfolioControllerParams) Health(c fiber.Ctx) error {
@@ -719,7 +724,7 @@ func (cp *PortfolioControllerParams) CreateExperience(c fiber.Ctx) error {
 
 	collection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
 
-	doc, err := cp.createExperienceDocument(ctx, req.Technologies, *req.Positions, req.Company, nil)
+	doc, err := cp.createExperienceDocument(ctx, req.Technologies, req.Positions, req.Company, nil)
 	if err != nil {
 		if strings.Contains(err.Error(), "Invalid") {
 			return fiber.NewError(fiber.ErrBadRequest.Code, err.Error())
@@ -754,7 +759,7 @@ func (cp *PortfolioControllerParams) UpdateExperience(c fiber.Ctx) error {
 
 	collection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
 
-	doc, err := cp.createExperienceDocument(ctx, req.Technologies, *req.Positions, req.Company, &_id)
+	doc, err := cp.createExperienceDocument(ctx, req.Technologies, req.Positions, req.Company, &_id)
 	if err != nil {
 		if strings.Contains(err.Error(), "Invalid") {
 			return fiber.NewError(fiber.ErrBadRequest.Code, err.Error())

@@ -102,11 +102,11 @@ type (
 	}
 
 	PositionWrite struct {
-		Projects []string `bson:"projects" json:"projects" validate:"required,dive,mongodb"`
-		Role     string   `bson:"role" json:"role" validate:"required"`
-		Start    string   `bson:"start" json:"start" validate:"required"`
-		WorkDone string   `bson:"workDone" json:"workDone" validate:"required"`
-		End      *string  `bson:"end" json:"end" validate:"omitempty"`
+		Role     string    `bson:"role" json:"role" validate:"required"`
+		Start    string    `bson:"start" json:"start" validate:"required"`
+		WorkDone string    `bson:"workDone" json:"workDone" validate:"required"`
+		End      *string   `bson:"end" json:"end" validate:"omitempty"`
+		Projects *[]string `bson:"projects" json:"projects,omitempty" validate:"omitempty,dive,mongodb"`
 	}
 
 	Experience struct {
@@ -121,16 +121,16 @@ type (
 	}
 
 	ExperienceCreateRequest struct {
-		Technologies []string         `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
-		Company      string           `bson:"company" json:"company" validate:"required"`
-		Positions    *[]PositionWrite `bson:"positions" json:"positions,omitempty" validate:"omitempty,gt=0,dive"`
+		Positions    []PositionWrite `bson:"positions" json:"positions" validate:"required,gt=0,dive"`
+		Technologies []string        `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
+		Company      string          `bson:"company" json:"company" validate:"required"`
 	}
 
 	ExperienceUpdateRequest struct {
-		Technologies []string         `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
-		Id           string           `bson:"_id" json:"id" validate:"required,mongodb"`
-		Company      string           `bson:"company" json:"company" validate:"required"`
-		Positions    *[]PositionWrite `bson:"positions" json:"positions,omitempty" validate:"omitempty,gt=0,dive"`
+		Positions    []PositionWrite `bson:"positions" json:"positions" validate:"required,gt=0,dive"`
+		Technologies []string        `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
+		Id           string          `bson:"_id" json:"id" validate:"required,mongodb"`
+		Company      string          `bson:"company" json:"company" validate:"required"`
 	}
 )
 
@@ -192,18 +192,18 @@ func (p *PositionWrite) Trim() {
 		p.End = &trimmedEnd
 	}
 
-	for i := range p.Projects {
-		p.Projects[i] = strings.TrimSpace(p.Projects[i])
+	if p.Projects != nil {
+		for i := range *p.Projects {
+			(*p.Projects)[i] = strings.TrimSpace((*p.Projects)[i])
+		}
 	}
 }
 
 func (r *ExperienceCreateRequest) Trim() {
 	r.Company = strings.TrimSpace(r.Company)
 
-	if r.Positions != nil {
-		for i := range *r.Positions {
-			(*r.Positions)[i].Trim()
-		}
+	for i := range r.Positions {
+		r.Positions[i].Trim()
 	}
 
 	for i := range r.Technologies {
@@ -215,10 +215,8 @@ func (r *ExperienceUpdateRequest) Trim() {
 	r.Id = strings.TrimSpace(r.Id)
 	r.Company = strings.TrimSpace(r.Company)
 
-	if r.Positions != nil {
-		for i := range *r.Positions {
-			(*r.Positions)[i].Trim()
-		}
+	for i := range r.Positions {
+		r.Positions[i].Trim()
 	}
 
 	for i := range r.Technologies {

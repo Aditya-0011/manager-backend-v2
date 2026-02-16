@@ -37,9 +37,9 @@ type (
 	}
 
 	UserDetailsResponse struct {
-		About      string `json:"about"`
-		CoverImage string `json:"coverImage"`
-		UpdatedAt  int64  `json:"updatedAt"`
+		About      string        `json:"about"`
+		CoverImage string        `json:"coverImage"`
+		UpdatedAt  bson.DateTime `json:"updatedAt"`
 	}
 
 	UserEditRequest struct {
