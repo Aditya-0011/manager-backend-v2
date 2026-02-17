@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	layout = "January-2006"
+	layout = "2006-01"
 )
 
 var (
@@ -532,7 +532,7 @@ func (cp *PortfolioControllerParams) CreateProject(c fiber.Ctx) error {
 
 	collection := cp.mongo.Collection(cp.mongo.ProjectCollection)
 
-	technologySummary, err := cp.getTechnologySummary(ctx, req.Technologies)
+	technologySummary, err := cp.getTechnologySummary(ctx, *req.Technologies)
 	if err != nil {
 		if strings.Contains(err.Error(), "Invalid") {
 			return fiber.NewError(fiber.ErrBadRequest.Code, strings.TrimPrefix(err.Error(), "Invalid: "))
@@ -546,12 +546,13 @@ func (cp *PortfolioControllerParams) CreateProject(c fiber.Ctx) error {
 
 	doc := models.Project{
 		Id:           bson.NewObjectID(),
-		Technologies: technologySummary,
+		Technologies: &technologySummary,
 		Name:         req.Name,
 		Description:  req.Description,
 		ImageURL:     req.ImageURL,
 		ProjectURL:   req.ProjectURL,
 		GithubURL:    req.GithubURL,
+		Featured:     req.Featured,
 		UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
 	}
 
@@ -581,7 +582,7 @@ func (cp *PortfolioControllerParams) UpdateProject(c fiber.Ctx) error {
 	projectCollection := cp.mongo.Collection(cp.mongo.ProjectCollection)
 	experienceCollection := cp.mongo.Collection(cp.mongo.ExperienceCollection)
 
-	technologySummary, err := cp.getTechnologySummary(ctx, req.Technologies)
+	technologySummary, err := cp.getTechnologySummary(ctx, *req.Technologies)
 	if err != nil {
 		if strings.Contains(err.Error(), "Invalid") {
 			return fiber.NewError(fiber.ErrBadRequest.Code, strings.TrimPrefix(err.Error(), "Invalid: "))
@@ -594,12 +595,13 @@ func (cp *PortfolioControllerParams) UpdateProject(c fiber.Ctx) error {
 	}
 
 	updateDoc := bson.M{
-		"technologies": technologySummary,
+		"technologies": &technologySummary,
 		"name":         req.Name,
 		"description":  req.Description,
 		"imageUrl":     req.ImageURL,
 		"projectUrl":   req.ProjectURL,
 		"githubUrl":    req.GithubURL,
+		"featured":     req.Featured,
 		"updatedAt":    bson.DateTime(time.Now().UnixMilli()),
 	}
 

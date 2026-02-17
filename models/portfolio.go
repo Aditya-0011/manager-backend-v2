@@ -59,14 +59,15 @@ type (
 	}
 
 	Project struct {
-		Technologies []TechnologySummary `bson:"technologies" json:"technologies"`
-		Name         string              `bson:"name" json:"name"`
-		Description  string              `bson:"description" json:"description"`
-		ImageURL     string              `bson:"imageUrl" json:"imageUrl"`
-		Id           bson.ObjectID       `bson:"_id" json:"id"`
-		UpdatedAt    bson.DateTime       `bson:"updatedAt" json:"updatedAt"`
-		ProjectURL   *string             `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
-		GithubURL    *string             `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
+		Name         string               `bson:"name" json:"name"`
+		Description  string               `bson:"description" json:"description"`
+		ImageURL     string               `bson:"imageUrl" json:"imageUrl"`
+		Id           bson.ObjectID        `bson:"_id" json:"id"`
+		UpdatedAt    bson.DateTime        `bson:"updatedAt" json:"updatedAt"`
+		ProjectURL   *string              `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
+		GithubURL    *string              `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
+		Technologies *[]TechnologySummary `bson:"technologies,omitempty" json:"technologies,omitempty"`
+		Featured     bool                 `bson:"featured" json:"featured"`
 	}
 
 	ProjectSummary struct {
@@ -75,22 +76,24 @@ type (
 	}
 
 	ProjectCreateRequest struct {
-		Technologies []string `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
-		Name         string   `bson:"name" json:"name" validate:"required"`
-		Description  string   `bson:"description" json:"description" validate:"required"`
-		ImageURL     string   `bson:"imageUrl" json:"imageUrl" validate:"required,url"`
-		ProjectURL   *string  `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
-		GithubURL    *string  `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
+		Name         string    `bson:"name" json:"name" validate:"required"`
+		Description  string    `bson:"description" json:"description" validate:"required"`
+		ImageURL     string    `bson:"imageUrl" json:"imageUrl" validate:"required,url"`
+		ProjectURL   *string   `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
+		GithubURL    *string   `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
+		Technologies *[]string `bson:"technologies" json:"technologies,omitempty" validate:"omitempty,dive,mongodb"`
+		Featured     bool      `bson:"featured" json:"featured"`
 	}
 
 	ProjectUpdateRequest struct {
-		Technologies []string `bson:"technologies" json:"technologies" validate:"required,gt=0,dive,mongodb"`
-		Id           string   `bson:"_id" json:"id" validate:"required,mongodb"`
-		Name         string   `bson:"name" json:"name" validate:"required"`
-		Description  string   `bson:"description" json:"description" validate:"required"`
-		ImageURL     string   `bson:"imageUrl" json:"imageUrl" validate:"required,url"`
-		ProjectURL   *string  `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
-		GithubURL    *string  `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
+		Id           string    `bson:"_id" json:"id" validate:"required,mongodb"`
+		Name         string    `bson:"name" json:"name" validate:"required"`
+		Description  string    `bson:"description" json:"description" validate:"required"`
+		ImageURL     string    `bson:"imageUrl" json:"imageUrl" validate:"required,url"`
+		ProjectURL   *string   `bson:"projectUrl,omitempty" json:"projectUrl,omitempty"`
+		GithubURL    *string   `bson:"githubUrl,omitempty" json:"githubUrl,omitempty"`
+		Technologies *[]string `bson:"technologies" json:"technologies,omitempty" validate:"omitempty,dive,mongodb"`
+		Featured     bool      `bson:"featured" json:"featured"`
 	}
 
 	Position struct {
@@ -159,8 +162,10 @@ func (r *ProjectCreateRequest) Trim() {
 		trimmedGithubURL := strings.TrimSpace(*r.GithubURL)
 		r.GithubURL = &trimmedGithubURL
 	}
-	for i := range r.Technologies {
-		r.Technologies[i] = strings.TrimSpace(r.Technologies[i])
+	if r.Technologies != nil {
+		for i := range *r.Technologies {
+			(*r.Technologies)[i] = strings.TrimSpace((*r.Technologies)[i])
+		}
 	}
 }
 
@@ -177,8 +182,10 @@ func (r *ProjectUpdateRequest) Trim() {
 		trimmedGithubURL := strings.TrimSpace(*r.GithubURL)
 		r.GithubURL = &trimmedGithubURL
 	}
-	for i := range r.Technologies {
-		r.Technologies[i] = strings.TrimSpace(r.Technologies[i])
+	if r.Technologies != nil {
+		for i := range *r.Technologies {
+			(*r.Technologies)[i] = strings.TrimSpace((*r.Technologies)[i])
+		}
 	}
 }
 
