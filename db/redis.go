@@ -8,8 +8,9 @@ import (
 	"manager-backend/models"
 	"time"
 
+	fiberRedisStorage "github.com/gofiber/storage/redis/v3"
 	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
+	driver "github.com/redis/go-redis/v9"
 )
 
 const (
@@ -18,7 +19,7 @@ const (
 )
 
 var (
-	createSessionScript = redis.NewScript(`
+	createSessionScript = driver.NewScript(`
 		local mapping_key = KEYS[1]
 		local new_session_key = KEYS[2]
 		local new_session_data = ARGV[1]
@@ -35,7 +36,7 @@ var (
 		return "OK"
 	`)
 
-	deleteSessionScript = redis.NewScript(`
+	deleteSessionScript = driver.NewScript(`
 		local mapping_key = KEYS[1]
 		local session_id = ARGV[1]
 		
@@ -50,12 +51,14 @@ var (
 )
 
 type RedisParams struct {
-	client          *redis.Client
+	client          *driver.Client
 	SessionDuration time.Duration
+	Store           *fiberRedisStorage.Storage
 }
 
 func ConnectRedis(uri string) (*RedisParams, error) {
-	opt, err := redis.ParseURL(uri)
+	opt, err := driver.ParseURL(uri)
+
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +73,7 @@ func ConnectRedis(uri string) (*RedisParams, error) {
 	opt.ReadTimeout = 3 * time.Second
 	opt.WriteTimeout = 3 * time.Second
 
-	client := redis.NewClient(opt)
+	client := driver.NewClient(opt)
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutDuration)
 	defer cancel()
@@ -81,9 +84,12 @@ func ConnectRedis(uri string) (*RedisParams, error) {
 
 	log.Println("Connected to Redis!")
 
+	store := fiberRedisStorage.NewFromConnection(client)
+
 	return &RedisParams{
 		client:          client,
 		SessionDuration: sessionDuration,
+		Store:           store,
 	}, nil
 }
 
@@ -122,7 +128,7 @@ func (r *RedisParams) GetSession(ctx context.Context, key string) (models.Token,
 
 	val, err := r.client.Get(ctx, key).Result()
 
-	if err == redis.Nil {
+	if err == driver.Nil {
 		return models.Token{}, fmt.Errorf("invalid session")
 	}
 	if err != nil {
@@ -155,5 +161,8 @@ func (r *RedisParams) DeleteSession(sessionId, mappingKey string) error {
 }
 
 func (r *RedisParams) Close() error {
+	if r.Store != nil {
+		return r.Store.Close()
+	}
 	return r.client.Close()
 }

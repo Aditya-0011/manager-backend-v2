@@ -6,13 +6,17 @@ import (
 	"math/rand/v2"
 	"os"
 	"strings"
+	"time"
 
 	"manager-backend/db"
 	"manager-backend/services"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/compress"
 	"github.com/gofiber/fiber/v3/middleware/cors"
+	"github.com/gofiber/fiber/v3/middleware/helmet"
+	"github.com/gofiber/fiber/v3/middleware/limiter"
 )
 
 var (
@@ -58,6 +62,16 @@ func (v *structValidator) Validate(out any) error {
 	return v.validate.Struct(out)
 }
 
+func isHealthPath(path string) bool {
+	return path == "/health" || strings.HasSuffix(path, "/health")
+}
+
+func isServicePath(path string) bool {
+	return strings.HasPrefix(path, "/portfolio") ||
+		strings.HasPrefix(path, "/auth") ||
+		strings.HasPrefix(path, "/user")
+}
+
 func main() {
 	database, err := db.Setup()
 	if err != nil {
@@ -70,6 +84,12 @@ func main() {
 		AppName:         "Manager Backend",
 	})
 
+	app.Use(helmet.New())
+
+	app.Use(compress.New(compress.Config{
+		Level: compress.LevelBestSpeed,
+	}))
+
 	allowedOrigins := os.Getenv("CORS_ALLOWED_ORIGINS")
 	if allowedOrigins == "" {
 		allowedOrigins = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
@@ -79,6 +99,51 @@ func main() {
 		AllowOrigins:     strings.Split(allowedOrigins, ","),
 		AllowCredentials: true,
 		MaxAge:           3600,
+	}))
+
+	app.Use(limiter.New(limiter.Config{
+		Max:        10,
+		Expiration: 1 * time.Minute,
+		Storage:    database.Redis.Store,
+		KeyGenerator: func(c fiber.Ctx) string {
+			return c.IP()
+		},
+		LimitReached: func(c fiber.Ctx) error {
+			return fiber.NewError(fiber.ErrTooManyRequests.Code, "Chill you are on timeout")
+		},
+		Next: func(c fiber.Ctx) bool {
+			return !isHealthPath(c.Path())
+		},
+	}))
+
+	app.Use(limiter.New(limiter.Config{
+		Max:        20,
+		Expiration: 1 * time.Minute,
+		Storage:    database.Redis.Store,
+		KeyGenerator: func(c fiber.Ctx) string {
+			return c.IP()
+		},
+		LimitReached: func(c fiber.Ctx) error {
+			return fiber.NewError(fiber.ErrTooManyRequests.Code, "Chill you are on timeout")
+		},
+		Next: func(c fiber.Ctx) bool {
+			return isHealthPath(c.Path()) || !isServicePath(c.Path())
+		},
+	}))
+
+	app.Use(limiter.New(limiter.Config{
+		Max:        10,
+		Expiration: 1 * time.Minute,
+		Storage:    database.Redis.Store,
+		KeyGenerator: func(c fiber.Ctx) string {
+			return c.IP()
+		},
+		LimitReached: func(c fiber.Ctx) error {
+			return c.SendString("Too many requests:Screaming into the abyss won't make this page appear.")
+		},
+		Next: func(c fiber.Ctx) bool {
+			return isHealthPath(c.Path()) || isServicePath(c.Path())
+		},
 	}))
 
 	app.Get("/health", func(c fiber.Ctx) error {
@@ -94,5 +159,10 @@ func main() {
 		return c.SendString(response)
 	})
 
-	log.Fatal(app.Listen(":3000"))
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+
+	log.Fatal(app.Listen(fmt.Sprintf(":%s", port)))
 }
