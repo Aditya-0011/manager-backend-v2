@@ -2,12 +2,12 @@ package db
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"manager-backend/models"
 	"time"
 
+	"github.com/bytedance/sonic"
 	fiberRedisStorage "github.com/gofiber/storage/redis/v3"
 	"github.com/google/uuid"
 	driver "github.com/redis/go-redis/v9"
@@ -109,7 +109,7 @@ func (r *RedisParams) CreateSession(ctx context.Context, userId, userEmail strin
 		Id:    userId,
 		Email: userEmail,
 	}
-	jsonData, err := json.Marshal(tokenData)
+	jsonData, err := sonic.Marshal(tokenData)
 	if err != nil {
 		return "", err
 	}
@@ -136,7 +136,7 @@ func (r *RedisParams) GetSession(ctx context.Context, key string) (models.Token,
 	}
 
 	var tokenData models.Token
-	if err := json.Unmarshal([]byte(val), &tokenData); err != nil {
+	if err := sonic.Unmarshal([]byte(val), &tokenData); err != nil {
 		return models.Token{}, err
 	}
 	return tokenData, nil
@@ -161,7 +161,9 @@ func (r *RedisParams) DeleteSession(sessionId, mappingKey string) error {
 }
 
 func (r *RedisParams) Close() error {
+	log.Println("Disconnecting from Redis...")
 	if r.Store != nil {
+		log.Println("Closing Redis store...")
 		return r.Store.Close()
 	}
 	return r.client.Close()

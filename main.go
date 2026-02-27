@@ -5,12 +5,15 @@ import (
 	"log"
 	"math/rand/v2"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"manager-backend/db"
 	"manager-backend/services"
 
+	"github.com/bytedance/sonic"
 	"github.com/go-playground/validator/v10"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/compress"
@@ -69,7 +72,8 @@ func isHealthPath(path string) bool {
 func isServicePath(path string) bool {
 	return strings.HasPrefix(path, "/portfolio") ||
 		strings.HasPrefix(path, "/auth") ||
-		strings.HasPrefix(path, "/user")
+		strings.HasPrefix(path, "/user") ||
+		strings.HasPrefix(path, "/login")
 }
 
 func main() {
@@ -79,10 +83,24 @@ func main() {
 	}
 	defer database.Cleanup()
 
-	app := fiber.New(fiber.Config{
+	configs := fiber.Config{
+		JSONEncoder: sonic.Marshal,
+		JSONDecoder: sonic.Unmarshal,
+
 		StructValidator: &structValidator{validate: validator.New()},
-		AppName:         "Manager Backend",
-	})
+
+		AppName: "Manager Backend",
+	}
+
+	if os.Getenv("DEVELOPMENT") == "" {
+		configs.ProxyHeader = fiber.HeaderXForwardedFor
+		configs.TrustProxy = true
+		configs.TrustProxyConfig = fiber.TrustProxyConfig{
+			Proxies: []string{"127.0.0.1"},
+		}
+	}
+
+	app := fiber.New(configs)
 
 	app.Use(helmet.New())
 
@@ -102,11 +120,12 @@ func main() {
 	}))
 
 	app.Use(limiter.New(limiter.Config{
-		Max:        10,
-		Expiration: 1 * time.Minute,
-		Storage:    database.Redis.Store,
+		Max:               10,
+		Expiration:        1 * time.Minute,
+		LimiterMiddleware: limiter.SlidingWindow{},
+		Storage:           database.Redis.Store,
 		KeyGenerator: func(c fiber.Ctx) string {
-			return c.IP()
+			return "ratelimit:health:" + c.IP()
 		},
 		LimitReached: func(c fiber.Ctx) error {
 			return fiber.NewError(fiber.ErrTooManyRequests.Code, "Chill you are on timeout")
@@ -117,11 +136,12 @@ func main() {
 	}))
 
 	app.Use(limiter.New(limiter.Config{
-		Max:        20,
-		Expiration: 1 * time.Minute,
-		Storage:    database.Redis.Store,
+		Max:               60,
+		Expiration:        1 * time.Minute,
+		LimiterMiddleware: limiter.SlidingWindow{},
+		Storage:           database.Redis.Store,
 		KeyGenerator: func(c fiber.Ctx) string {
-			return c.IP()
+			return "ratelimit:service:" + c.IP()
 		},
 		LimitReached: func(c fiber.Ctx) error {
 			return fiber.NewError(fiber.ErrTooManyRequests.Code, "Chill you are on timeout")
@@ -132,11 +152,12 @@ func main() {
 	}))
 
 	app.Use(limiter.New(limiter.Config{
-		Max:        10,
-		Expiration: 1 * time.Minute,
-		Storage:    database.Redis.Store,
+		Max:               10,
+		Expiration:        1 * time.Minute,
+		LimiterMiddleware: limiter.SlidingWindow{},
+		Storage:           database.Redis.Store,
 		KeyGenerator: func(c fiber.Ctx) string {
-			return c.IP()
+			return "ratelimit:unmatched:" + c.IP()
 		},
 		LimitReached: func(c fiber.Ctx) error {
 			return c.SendString("Too many requests:Screaming into the abyss won't make this page appear.")
@@ -164,5 +185,23 @@ func main() {
 		port = "3000"
 	}
 
-	log.Fatal(app.Listen(fmt.Sprintf(":%s", port)))
+	quit := make(chan os.Signal, 1)
+
+	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
+
+	go func() {
+		if err := app.Listen(fmt.Sprintf(":%s", port)); err != nil {
+			log.Printf("Server error: %v", err)
+		}
+	}()
+
+	<-quit
+
+	log.Println("Interrupt received. Starting shutdown...")
+
+	if err := app.ShutdownWithTimeout(5 * time.Second); err != nil {
+		log.Printf("Error shutting down Fiber: %v", err)
+	}
+
+	log.Println("Server was successfully shut down.")
 }

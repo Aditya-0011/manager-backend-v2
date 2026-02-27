@@ -48,6 +48,7 @@ func Setup() (*DatabaseParams, error) {
 }
 
 func (s *DatabaseParams) Cleanup() error {
+	log.Println("Closing database connections")
 	if err := s.Mongo.Disconnect(); err != nil {
 		log.Printf("Error disconnecting MongoDB: %v", err)
 	}

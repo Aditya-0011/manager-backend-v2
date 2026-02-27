@@ -67,6 +67,7 @@ func (m *MongoDBParams) Collection(name string) *mongo.Collection {
 }
 
 func (m *MongoDBParams) Disconnect() error {
+	log.Println("Disconnecting from MongoDB...")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return m.client.Disconnect(ctx)
