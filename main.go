@@ -50,7 +50,6 @@ var (
 		"People don't like you; they only tolerate you.",
 		"You are the backup plan for everyone you love.",
 		"Go outside. Nobody is waiting for you there either.",
-		"Your parents change the subject when people ask about you.",
 		"This is the reason why Epstein rejected you.",
 		"This why you could never participate in Diddy parties, either as a guest or an entertainment.",
 		"This is why Stephen Hawkings chose some midgets over you.",
