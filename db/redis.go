@@ -11,6 +11,7 @@ import (
 	fiberRedisStorage "github.com/gofiber/storage/redis/v3"
 	"github.com/google/uuid"
 	driver "github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9/maintnotifications"
 )
 
 const (
@@ -72,6 +73,9 @@ func ConnectRedis(uri string) (*RedisParams, error) {
 	opt.DialTimeout = 5 * time.Second
 	opt.ReadTimeout = 3 * time.Second
 	opt.WriteTimeout = 3 * time.Second
+	opt.MaintNotificationsConfig = &maintnotifications.Config{
+		Mode: maintnotifications.ModeDisabled,
+	}
 
 	client := driver.NewClient(opt)
 

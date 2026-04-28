@@ -6,6 +6,7 @@ import (
 	"log"
 	"manager-backend/db"
 	"manager-backend/models"
+	"sort"
 	"strings"
 	"time"
 
@@ -141,6 +142,10 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 		technologySummary = []models.TechnologySummary{}
 	}
 
+	sort.SliceStable(positionsReq, func(i, j int) bool {
+		return positionsReq[i].Start > positionsReq[j].Start
+	})
+
 	var allProjectIDs []string
 	for _, pos := range positionsReq {
 		if pos.Projects == nil || len(*pos.Projects) == 0 {
@@ -181,11 +186,11 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 			return models.Experience{}, fmt.Errorf("Invalid Start Date format in position %d", i)
 		}
 
-		if i == 0 {
+		if i == len(positionsReq)-1 {
 			earliestStart = parsedStart
 		}
 
-		if i == len(positionsReq)-1 {
+		if i == 0 {
 			latestEnd = currentPosEnd
 			finalEnd = displayPositionEnd
 		}
@@ -219,8 +224,26 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 
 	}
 
-	years := latestEnd.Year() - earliestStart.Year()
-	months := int(latestEnd.Month()) - int(earliestStart.Month())
+	tenure := ""
+	if finalEnd != "Present" {
+		tenure = calculateTenure(earliestStart, latestEnd)
+	}
+
+	return models.Experience{
+		Id:           *id,
+		Positions:    positions,
+		Technologies: technologySummary,
+		Company:      company,
+		Start:        positionsReq[len(positionsReq)-1].Start,
+		End:          finalEnd,
+		Tenure:       tenure,
+		UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
+	}, nil
+}
+
+func calculateTenure(start, end time.Time) string {
+	years := end.Year() - start.Year()
+	months := int(end.Month()) - int(start.Month())
 	totalMonths := max((years*12)+months+1, 1)
 
 	yrs := totalMonths / 12
@@ -240,17 +263,7 @@ func (cp *PortfolioControllerParams) createExperienceDocument(
 			tenure = fmt.Sprintf("%d mos", totalMonths)
 		}
 	}
-
-	return models.Experience{
-		Id:           *id,
-		Positions:    positions,
-		Technologies: technologySummary,
-		Company:      company,
-		Start:        positionsReq[0].Start,
-		End:          finalEnd,
-		Tenure:       tenure,
-		UpdatedAt:    bson.DateTime(time.Now().UnixMilli()),
-	}, nil
+	return tenure
 }
 
 func (cp *PortfolioControllerParams) Health(c fiber.Ctx) error {
@@ -713,6 +726,15 @@ func (cp *PortfolioControllerParams) GetExperiences(c fiber.Ctx) error {
 
 	if len(result) == 0 {
 		return c.JSON([]models.Experience{})
+	}
+
+	for i := range result {
+		if result[i].Tenure == "" && result[i].End == "Present" {
+			parsedStart, err := time.Parse(layout, result[i].Start)
+			if err == nil {
+				result[i].Tenure = calculateTenure(parsedStart, time.Now())
+			}
+		}
 	}
 
 	return c.JSON(result)
