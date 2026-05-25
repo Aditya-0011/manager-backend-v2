@@ -21,7 +21,14 @@ const (
 )
 
 var (
-	technologySummaryProjection = options.Find().SetSort(bson.M{"name": 1}).SetProjection(
+	technologySummaryProjection = options.Find().SetCollation(&options.Collation{
+		Locale:   "en",
+		Strength: 2,
+	}).SetSort(
+		bson.M{
+			"name": 1,
+		},
+	).SetProjection(
 		bson.M{
 			"name":             1,
 			"imageUrl":         1,
@@ -29,7 +36,10 @@ var (
 			"_id":              1,
 		},
 	)
-	projectSummaryProjection = options.Find().SetProjection(
+	projectSummaryProjection = options.Find().SetCollation(&options.Collation{
+		Locale:   "en",
+		Strength: 2,
+	}).SetProjection(
 		bson.M{
 			"name": 1,
 			"_id":  1,
