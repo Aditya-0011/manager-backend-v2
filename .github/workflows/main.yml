@@ -1,9 +1,7 @@
 name: Publish and deploy Manager Backend
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 jobs:
   deploy-server:
